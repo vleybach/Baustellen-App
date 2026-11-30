@@ -84,6 +84,7 @@ const ICONS = {
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   site: '<path d="M3 21h18M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/>',
   save: '<path d="M5 12l5 5 9-10"/>',
+  refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>',
 };
 function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -216,7 +217,9 @@ function viewList() {
   };
   const search = h('input', { type: 'search', placeholder: 'Baustelle suchen', value: searchText, oninput: e => { searchText = e.target.value; fill(); } });
   app.append(
-    topbar('Baustellen', { big: true, right: h('button', { class: 'icon-btn', 'aria-label': 'Menü', onclick: openMenu }, icon('more')) }),
+    topbar('Baustellen', { big: true, right: h('div', { class: 'top-actions' },
+      h('button', { class: 'icon-btn', 'aria-label': 'App aktualisieren', onclick: updateApp }, icon('refresh')),
+      h('button', { class: 'icon-btn', 'aria-label': 'Menü', onclick: openMenu }, icon('more'))) }),
     h('main', {},
       data.sites.length > 6 ? h('div', { class: 'search' }, icon('search'), search) : null,
       grid, empty),
@@ -548,6 +551,7 @@ async function openMenu() {
   const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
     h('div', { class: 'sheet-inner' },
       h('h3', {}, 'Datensicherung'),
+      h('p', { class: 'small' }, 'App-Version ' + APP_VERSION),
       h('p', { class: 'small' }, 'Alle Daten liegen nur auf diesem Handy. Mach ab und zu eine Sicherung, damit nichts verloren geht, wenn das Handy kaputt geht. ' + info),
       h('button', { class: 'btn', onclick: exportData }, 'Sicherung speichern'),
       h('button', { class: 'btn ghost', onclick: () => fileInput.click() }, 'Sicherung einlesen'),
@@ -595,11 +599,40 @@ async function importData(file) {
   }
 }
 
+// ====================== App aktualisieren (Entwicklungsphase) ======================
+// Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
+const APP_VERSION = '5';
+const APP_FILES = ['./', 'index.html', 'style.css', 'app.js', 'sw.js', 'manifest.webmanifest',
+  'icons/icon-192-v3.png', 'icons/icon-512-v3.png', 'icons/icon-maskable-512-v3.png'];
+async function updateApp() {
+  toast('Wird aktualisiert …');
+  try {
+    const fresh = await Promise.all(APP_FILES.map(async f => {
+      const r = await fetch(f, { cache: 'reload' });
+      if (!r.ok) throw new Error(f);
+      return [f, r];
+    }));
+    if ('caches' in window) {
+      for (const name of await caches.keys()) {
+        const c = await caches.open(name);
+        for (const [f, r] of fresh) await c.put(f, r.clone());
+      }
+    }
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.update().catch(() => {});
+    sessionStorage.setItem('updated', '1');
+    location.reload();
+  } catch (e) {
+    toast('Kein Internet, Aktualisieren nicht möglich');
+  }
+}
+
 // ====================== Start ======================
 (async function init() {
   db = await openDB();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadAll();
   render();
+  if (sessionStorage.getItem('updated')) { sessionStorage.removeItem('updated'); toast('Aktualisiert (Version ' + APP_VERSION + ')'); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

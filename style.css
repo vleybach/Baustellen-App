@@ -179,3 +179,4 @@ svg.kind { width: 60%; height: 60%; fill: none; stroke: #111; stroke-width: 2.2;
 .kopt { background: none; border: 2px solid transparent; border-radius: 14px; padding: 8px 2px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: .72rem; color: var(--muted); line-height: 1.15; min-width: 0; hyphens: manual; }
 .kopt .circle { width: 54px; height: 54px; }
 .kopt.on { border-color: #111; color: #111; font-weight: 600; }
+.top-actions { display: flex; }
