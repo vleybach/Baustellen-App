@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e8a317">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; manifest-src 'self'">
+<meta name="referrer" content="no-referrer">
+<title>Baustellen</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <button id="backBtn" class="icon-btn" hidden aria-label="Zurück">&#8592;</button>
+  <h1 id="title">Baustellen</h1>
+  <button id="menuBtn" class="icon-btn" aria-label="Menü">&#8942;</button>
+</header>
+
+<main>
+  <!-- Liste -->
+  <section id="viewList">
+    <input id="search" type="search" placeholder="Suchen (Name, Ort, Notiz) …" autocomplete="off">
+    <ul id="list" class="list"></ul>
+    <p id="empty" class="empty" hidden>Noch keine Baustellen.<br>Tippe unten rechts auf <b>+</b>, um eine anzulegen.</p>
+  </section>
+
+  <!-- Detail -->
+  <section id="viewDetail" hidden>
+    <div class="card">
+      <h2 id="dName"></h2>
+      <div class="row" id="dAddrRow">
+        <span class="label">Adresse</span>
+        <span id="dAddr" class="value pre"></span>
+        <a id="dMap" class="action" target="_blank" rel="noopener noreferrer">Karte öffnen</a>
+      </div>
+      <div class="row" id="dContactRow">
+        <span class="label">Ansprechpartner</span>
+        <span id="dContact" class="value"></span>
+      </div>
+      <div class="row" id="dPhoneRow">
+        <span class="label">Telefon</span>
+        <span id="dPhone" class="value"></span>
+        <a id="dCall" class="action">Anrufen</a>
+      </div>
+      <div class="row" id="dNotesRow">
+        <span class="label">Notizen</span>
+        <span id="dNotes" class="value pre"></span>
+      </div>
+      <p class="meta" id="dMeta"></p>
+    </div>
+    <div class="btn-row">
+      <button id="editBtn" class="btn primary">Bearbeiten</button>
+      <button id="deleteBtn" class="btn danger">Löschen</button>
+    </div>
+  </section>
+
+  <!-- Formular -->
+  <section id="viewForm" hidden>
+    <form id="form" class="card" autocomplete="off">
+      <label>Name der Baustelle *
+        <input name="name" required placeholder="z. B. Baustelle Obernbreit">
+      </label>
+      <label>Straße und Hausnummer
+        <input name="street" placeholder="z. B. Hauptstraße 12">
+      </label>
+      <div class="two">
+        <label>PLZ
+          <input name="zip" inputmode="numeric" placeholder="97342">
+        </label>
+        <label>Ort
+          <input name="city" placeholder="Obernbreit">
+        </label>
+      </div>
+      <label>Ansprechpartner
+        <input name="contact" placeholder="z. B. Herr Müller (Bauherr)">
+      </label>
+      <label>Telefonnummer
+        <input name="phone" type="tel" inputmode="tel" placeholder="0171 1234567">
+      </label>
+      <label>Notizen
+        <textarea name="notes" rows="5" placeholder="Zufahrt, Schlüssel, Besonderheiten …"></textarea>
+      </label>
+      <div class="btn-row">
+        <button type="button" id="cancelBtn" class="btn">Abbrechen</button>
+        <button type="submit" class="btn primary">Speichern</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<button id="addBtn" class="fab" aria-label="Neue Baustelle">+</button>
+
+<!-- Menü -->
+<div id="menu" class="sheet" hidden>
+  <div class="sheet-inner">
+    <h3>Datensicherung</h3>
+    <p class="small">Alle Daten liegen nur auf diesem Handy. Mach ab und zu eine Sicherung, damit nichts verloren geht, wenn das Handy kaputt geht.</p>
+    <button id="exportBtn" class="btn primary">Sicherung speichern</button>
+    <button id="importBtn" class="btn">Sicherung einlesen</button>
+    <input id="importFile" type="file" accept="application/json,.json" hidden>
+    <p class="small" id="storageInfo"></p>
+    <button id="closeMenu" class="btn">Schließen</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
