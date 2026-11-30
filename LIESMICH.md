@@ -1,6 +1,10 @@
-# Baustellen-App (Version 1)
+# Baustellen-App (Version 2)
 
-Eine kleine App zum Anlegen von Baustellen mit Name, Adresse, Ansprechpartner, Telefonnummer und Notizen.
+Eine kleine App für Baustellen. Jede Baustelle ist ein Ordner mit vier Reitern:
+- **Infos:** Name, Adresse, Ansprechpartner, Telefon, Notizen
+- **Arbeitszeit:** Datum (heute vorbelegt, änderbar), Beginn, Ende, Pause; Stunden werden automatisch berechnet
+- **Tagesbericht:** pro Tag festhalten, was gemacht wurde
+- **Material:** Liste, was besorgt werden muss, zum Abhaken
 
 ## Datenschutz
 - Alle Baustellen-Daten werden nur im Speicher des Handys abgelegt (IndexedDB des Browsers).

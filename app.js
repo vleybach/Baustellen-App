@@ -1,248 +1,566 @@
 'use strict';
-// Baustellen-App: alle Daten bleiben in der IndexedDB auf diesem Gerät.
-// Es gibt keinen Server, keine Analyse, keine Verbindung nach außen.
+// Baustellen-App. Alle Daten bleiben in der IndexedDB auf diesem Gerät.
+// Kein Server, keine Statistik, keine Verbindung nach außen.
 
+// ====================== Datenbank ======================
 const DB_NAME = 'baustellen';
-const STORE = 'sites';
+const STORES = ['sites', 'times', 'reports', 'materials'];
 let db;
-let sites = [];
-let currentId = null;
-let editingId = null;
+const data = { sites: [], times: [], reports: [], materials: [] };
 
-// ---------- Datenbank ----------
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore(STORE, { keyPath: 'id' });
+      for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
-function tx(mode, fn) {
+function run(store, mode, fn) {
   return new Promise((resolve, reject) => {
-    const t = db.transaction(STORE, mode);
-    const store = t.objectStore(STORE);
-    const result = fn(store);
-    t.oncomplete = () => resolve(result && result.result !== undefined ? result.result : undefined);
+    const t = db.transaction(store, mode);
+    const r = fn(t.objectStore(store));
+    t.oncomplete = () => resolve(r && r.result);
     t.onerror = () => reject(t.error);
   });
 }
-const getAll = () => tx('readonly', s => s.getAll());
-const putSite = site => tx('readwrite', s => s.put(site));
-const deleteSite = id => tx('readwrite', s => s.delete(id));
+async function loadAll() {
+  for (const s of STORES) data[s] = await run(s, 'readonly', st => st.getAll());
+}
+async function save(store, obj) {
+  const now = Date.now();
+  obj.updated = now;
+  if (!obj.created) obj.created = now;
+  await run(store, 'readwrite', st => st.put(obj));
+  const i = data[store].findIndex(x => x.id === obj.id);
+  if (i >= 0) data[store][i] = obj; else data[store].push(obj);
+  return obj;
+}
+async function remove(store, id) {
+  await run(store, 'readwrite', st => st.delete(id));
+  data[store] = data[store].filter(x => x.id !== id);
+}
+const newId = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
 
-function newId() {
-  return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+// ====================== Hilfen ======================
+const app = document.getElementById('app');
+
+// Kleines Werkzeug zum Bauen von Elementen. Texte werden immer als Text gesetzt, nie als HTML.
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
 }
 
-// ---------- Hilfen ----------
-const $ = id => document.getElementById(id);
+// Symbole (fest im Code, keine Nutzerdaten)
+const ICONS = {
+  back: '<path d="M15 18l-6-6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+  chev: '<path d="M9 18l6-6-6-6"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1.9.4 1.8.7 2.7a2 2 0 01-.5 2.1L8 9.8a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.4c.9.3 1.8.6 2.7.7a2 2 0 011.7 2z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+  note: '<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  book: '<path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z"/><path d="M4 19V5M8 7h7M8 11h7"/>',
+  box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  site: '<path d="M3 21h18M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/>',
+  save: '<path d="M5 12l5 5 9-10"/>',
+};
+function icon(name) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('class', 'i');
+  s.innerHTML = ICONS[name];
+  return s;
+}
+function helmet() {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 64 64');
+  s.setAttribute('class', 'big-icon');
+  s.innerHTML = '<path d="M12 40a20 20 0 0140 0z" fill="#f2b01e"/><rect x="6" y="40" width="52" height="7" rx="3.5" fill="#f2b01e"/><rect x="29" y="18" width="6" height="22" rx="2" fill="#d99a12"/>';
+  return s;
+}
+
 function toast(msg) {
-  const t = $('toast');
+  const t = document.getElementById('toast');
   t.textContent = msg;
   t.hidden = false;
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { t.hidden = true; }, 2200);
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { t.hidden = true; }, 2200);
 }
+const pad = n => String(n).padStart(2, '0');
+function todayISO() { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function fmtDate(iso, long) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('de-DE', long
+    ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
+    : { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+function monthLabel(iso) {
+  const [y, m] = iso.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+}
+const toMin = t => { if (!t) return null; const [a, b] = t.split(':').map(Number); return a * 60 + b; };
+function workMinutes(e) {
+  const s = toMin(e.start), en = toMin(e.end);
+  if (s == null || en == null) return null;
+  return en - s - (e.pause ? Number(e.pauseMin) || 0 : 0);
+}
+function fmtHours(min) {
+  if (min == null) return '–';
+  const hh = Math.floor(min / 60), mm = min % 60;
+  return hh + ':' + pad(mm) + ' Std.';
+}
+const decHours = min => (min / 60).toLocaleString('de-DE', { maximumFractionDigits: 2 });
 function addressLine(s) {
-  const cityLine = [s.zip, s.city].filter(Boolean).join(' ');
-  return [s.street, cityLine].filter(Boolean).join(', ');
+  const city = [s.zip, s.city].filter(Boolean).join(' ');
+  return [s.street, city].filter(Boolean).join(', ');
 }
-function fmtDate(ts) {
-  return new Date(ts).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+const byId = (store, id) => data[store].find(x => x.id === id);
+const forSite = (store, siteId) => data[store].filter(x => x.siteId === siteId);
+
+// ====================== Navigation ======================
+// Adressen in der App (#/...). So funktioniert auch die Zurück-Taste von Android.
+function go(path, replace) {
+  if (replace) { history.replaceState(null, '', '#' + path); render(); }
+  else location.hash = path;
+}
+const back = () => history.back();
+window.addEventListener('hashchange', render);
+
+function topbar(title, opts = {}) {
+  return h('header', { class: 'topbar' + (opts.big ? ' big' : '') },
+    opts.back ? h('button', { class: 'icon-btn', 'aria-label': 'Zurück', onclick: back }, icon('back')) : null,
+    h('h1', {}, title),
+    opts.right || null);
 }
 
-// ---------- Ansichten ----------
-function show(view) {
-  for (const v of ['viewList', 'viewDetail', 'viewForm']) $(v).hidden = v !== view;
-  $('addBtn').hidden = view !== 'viewList';
-  $('backBtn').hidden = view === 'viewList';
-  $('menuBtn').hidden = view !== 'viewList';
+function render() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   window.scrollTo(0, 0);
+  app.textContent = '';
+  const [a, b, c, d] = parts;
+  if (!a) return viewList();
+  if (a === 'new') return viewSiteForm(null);
+  if (a === 'site' && byId('sites', b)) {
+    if (!c) return go('site/' + b + '/info', true);
+    if (c === 'edit') return viewSiteForm(b);
+    if (c === 'time' && d) return viewTimeForm(b, d === 'new' ? null : d);
+    if (c === 'report' && d) return viewReportForm(b, d === 'new' ? null : d);
+    if (c === 'material' && d) return viewMaterialForm(b, d === 'new' ? null : d);
+    return viewSite(b, c);
+  }
+  go('', true);
 }
 
-function renderList() {
-  const q = $('search').value.trim().toLowerCase();
-  const list = $('list');
-  list.textContent = '';
-  const filtered = sites
-    .filter(s => !q || [s.name, s.street, s.zip, s.city, s.contact, s.phone, s.notes]
-      .some(v => (v || '').toLowerCase().includes(q)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
-  for (const s of filtered) {
-    const li = document.createElement('li');
-    const n = document.createElement('div');
-    n.className = 'name';
-    n.textContent = s.name;
-    const sub = document.createElement('div');
-    sub.className = 'sub';
-    sub.textContent = addressLine(s) || 'Keine Adresse';
-    li.append(n, sub);
-    li.addEventListener('click', () => openDetail(s.id));
-    list.append(li);
-  }
-  $('empty').hidden = sites.length > 0;
-  $('empty').innerHTML = sites.length === 0
-    ? 'Noch keine Baustellen.<br>Tippe unten rechts auf <b>+</b>, um eine anzulegen.'
-    : '';
-  if (sites.length > 0 && filtered.length === 0) {
-    $('empty').hidden = false;
-    $('empty').textContent = 'Nichts gefunden.';
-  }
+// ====================== Liste der Baustellen ======================
+let searchText = '';
+function viewList() {
+  const list = h('ul', { class: 'sites' });
+  const empty = h('div', { class: 'empty' });
+  const fill = () => {
+    list.textContent = '';
+    const q = searchText.trim().toLowerCase();
+    const items = data.sites
+      .filter(s => !q || [s.name, s.street, s.zip, s.city, s.contact, s.phone, s.notes].some(v => (v || '').toLowerCase().includes(q)))
+      .sort((x, y) => x.name.localeCompare(y.name, 'de'));
+    for (const s of items) {
+      const mins = forSite('times', s.id).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
+      const sub = [addressLine(s) || s.city || 'Keine Adresse', mins ? fmtHours(mins) : null].filter(Boolean).join(' · ');
+      list.append(h('li', { class: 'site', onclick: () => go('site/' + s.id + '/info') },
+        h('div', { class: 'avatar' }, (s.name.replace(/^baustelle\s+/i, '')[0] || '?').toUpperCase()),
+        h('div', { class: 'txt' }, h('div', { class: 'name' }, s.name), h('div', { class: 'sub' }, sub)),
+        h('span', { class: 'chev' }, icon('chev'))));
+    }
+    empty.textContent = '';
+    empty.hidden = items.length > 0;
+    if (!data.sites.length) empty.append(helmet(), 'Noch keine Baustellen.', h('br'), 'Tippe unten auf „Neue Baustelle“.');
+    else empty.append('Nichts gefunden.');
+  };
+  const search = h('input', { type: 'search', placeholder: 'Baustelle suchen', value: searchText, oninput: e => { searchText = e.target.value; fill(); } });
+  app.append(
+    topbar('Baustellen', { big: true, right: h('button', { class: 'icon-btn', 'aria-label': 'Menü', onclick: openMenu }, icon('more')) }),
+    h('main', {},
+      data.sites.length > 3 ? h('div', { class: 'search' }, icon('search'), search) : null,
+      list, empty),
+    h('button', { class: 'fab', onclick: () => go('new') }, icon('plus'), 'Neue Baustelle'));
+  fill();
 }
 
-function openDetail(id) {
-  const s = sites.find(x => x.id === id);
-  if (!s) return goList();
-  currentId = id;
-  $('title').textContent = s.name;
-  $('dName').textContent = s.name;
+// ====================== Eine Baustelle (Ordner mit Reitern) ======================
+const TABS = [
+  ['info', 'Infos', 'info'],
+  ['zeiten', 'Arbeitszeit', 'clock'],
+  ['berichte', 'Tagesbericht', 'book'],
+  ['material', 'Material', 'box'],
+];
+function viewSite(id, tab) {
+  const s = byId('sites', id);
+  if (!TABS.some(t => t[0] === tab)) tab = 'info';
+  const tabs = h('nav', { class: 'tabs' }, TABS.map(([key, label, ic]) =>
+    h('button', { class: key === tab ? 'on' : '', onclick: () => go('site/' + id + '/' + key, true) }, icon(ic), label)));
+  const main = h('main');
+  const right = tab === 'info' ? h('button', { class: 'text-btn', onclick: () => go('site/' + id + '/edit') }, 'Bearbeiten') : null;
+  app.append(topbar(s.name, { back: true, right }), tabs, main);
+  ({ info: tabInfo, zeiten: tabTimes, berichte: tabReports, material: tabMaterial })[tab](s, main);
+}
 
+function tabInfo(s, main) {
+  const rows = [];
   const addr = addressLine(s);
-  $('dAddrRow').hidden = !addr;
-  $('dAddr').textContent = addr;
-  // Die Karte wird nur geöffnet, wenn du selbst darauf tippst.
-  $('dMap').href = 'geo:0,0?q=' + encodeURIComponent(addr);
+  if (addr) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('pin')),
+    h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Adresse'), h('div', { class: 'val' }, addr)),
+    h('a', { class: 'pill', href: 'geo:0,0?q=' + encodeURIComponent(addr), target: '_blank', rel: 'noopener noreferrer' }, 'Karte')));
+  if (s.contact) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('user')),
+    h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Ansprechpartner'), h('div', { class: 'val' }, s.contact))));
+  if (s.phone) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('phone')),
+    h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Telefon'), h('div', { class: 'val' }, s.phone)),
+    h('a', { class: 'pill', href: 'tel:' + s.phone.replace(/[^\d+]/g, '') }, icon('phone'), 'Anrufen')));
+  if (s.notes) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('note')),
+    h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Notizen'), h('div', { class: 'val' }, s.notes))));
 
-  $('dContactRow').hidden = !s.contact;
-  $('dContact').textContent = s.contact || '';
-
-  $('dPhoneRow').hidden = !s.phone;
-  $('dPhone').textContent = s.phone || '';
-  $('dCall').href = 'tel:' + (s.phone || '').replace(/[^\d+]/g, '');
-
-  $('dNotesRow').hidden = !s.notes;
-  $('dNotes').textContent = s.notes || '';
-
-  $('dMeta').textContent = 'Angelegt: ' + fmtDate(s.created) +
-    (s.updated !== s.created ? ' · Geändert: ' + fmtDate(s.updated) : '');
-  show('viewDetail');
-  if (location.hash !== '#detail') history.pushState(null, '', '#detail');
+  const mins = forSite('times', s.id).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
+  const openMat = forSite('materials', s.id).filter(m => !m.done).length;
+  main.append(
+    rows.length ? h('div', { class: 'box' }, rows)
+      : h('div', { class: 'empty' }, 'Noch keine Infos eingetragen.', h('br'), 'Tippe oben auf „Bearbeiten“.'),
+    h('div', { class: 'section-title' }, 'Überblick'),
+    h('div', { class: 'stats' },
+      h('div', { class: 'stat' }, h('div', { class: 'n' }, mins ? fmtHours(mins).replace(' Std.', '') : '0:00'), h('div', { class: 'l' }, 'Stunden gesamt')),
+      h('div', { class: 'stat' }, h('div', { class: 'n' }, String(openMat)), h('div', { class: 'l' }, 'Material offen'))),
+    h('button', { class: 'btn danger mt', onclick: async () => {
+      if (!confirm('Baustelle „' + s.name + '“ mit allen Zeiten, Berichten und Materialien wirklich löschen?')) return;
+      for (const st of ['times', 'reports', 'materials']) for (const x of forSite(st, s.id)) await remove(st, x.id);
+      await remove('sites', s.id);
+      toast('Baustelle gelöscht');
+      go('', true);
+    } }, icon('trash'), 'Baustelle löschen'));
 }
 
-function openForm(id) {
-  editingId = id || null;
-  const f = $('form');
-  f.reset();
-  const s = id ? sites.find(x => x.id === id) : null;
-  if (s) for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'notes']) f.elements[k].value = s[k] || '';
-  $('title').textContent = s ? 'Bearbeiten' : 'Neue Baustelle';
-  show('viewForm');
-  if (location.hash !== '#form') history.pushState(null, '', '#form');
-  if (!s) f.elements.name.focus();
-}
-
-function goList() {
-  currentId = null;
-  editingId = null;
-  $('title').textContent = 'Baustellen';
-  renderList();
-  show('viewList');
-}
-
-async function reload() {
-  sites = await getAll();
-}
-
-// ---------- Aktionen ----------
-$('addBtn').addEventListener('click', () => openForm(null));
-$('backBtn').addEventListener('click', () => history.back());
-$('cancelBtn').addEventListener('click', () => history.back());
-$('editBtn').addEventListener('click', () => openForm(currentId));
-$('search').addEventListener('input', renderList);
-
-$('form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const f = e.target;
-  const data = {};
-  for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'notes']) data[k] = f.elements[k].value.trim();
-  if (!data.name) { f.elements.name.focus(); return; }
-  const now = Date.now();
-  const old = editingId ? sites.find(x => x.id === editingId) : null;
-  const site = old ? { ...old, ...data, updated: now } : { id: newId(), ...data, created: now, updated: now };
-  await putSite(site);
-  await reload();
-  toast('Gespeichert');
-  // Formular aus dem Verlauf nehmen und Detail zeigen
-  history.replaceState(null, '', '#detail');
-  openDetail(site.id);
-});
-
-$('deleteBtn').addEventListener('click', async () => {
-  const s = sites.find(x => x.id === currentId);
-  if (!s) return;
-  if (!confirm('Baustelle „' + s.name + '“ wirklich löschen?')) return;
-  await deleteSite(s.id);
-  await reload();
-  toast('Gelöscht');
-  history.back();
-});
-
-window.addEventListener('popstate', () => {
-  if (location.hash === '#detail' && currentId) openDetail(currentId);
-  else if (location.hash === '#form') goList();
-  else goList();
-});
-
-// ---------- Menü: Sicherung ----------
-$('menuBtn').addEventListener('click', async () => {
-  $('menu').hidden = false;
-  let info = sites.length + ' Baustelle(n) auf diesem Handy gespeichert.';
-  if (navigator.storage && navigator.storage.persisted) {
-    const p = await navigator.storage.persisted();
-    info += p ? ' Speicher ist dauerhaft geschützt.' : '';
+function groupByMonth(entries, extra) {
+  const out = [];
+  let cur = null;
+  for (const e of entries) {
+    const m = e.date.slice(0, 7);
+    if (m !== cur) {
+      cur = m;
+      const inMonth = entries.filter(x => x.date.startsWith(m));
+      out.push(h('div', { class: 'month' }, h('span', {}, monthLabel(e.date)), extra ? h('span', {}, extra(inMonth)) : null));
+      out.push(h('div', { class: 'box' }));
+    }
+    out[out.length - 1].append(e._el);
   }
-  $('storageInfo').textContent = info;
-});
-$('closeMenu').addEventListener('click', () => { $('menu').hidden = true; });
-$('menu').addEventListener('click', e => { if (e.target.id === 'menu') $('menu').hidden = true; });
+  return out;
+}
 
-$('exportBtn').addEventListener('click', () => {
-  const data = JSON.stringify({ app: 'baustellen', version: 1, exported: new Date().toISOString(), sites }, null, 2);
-  const blob = new Blob([data], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'baustellen-sicherung-' + new Date().toISOString().slice(0, 10) + '.json';
-  document.body.append(a);
-  a.click();
-  a.remove();
+function tabTimes(s, main) {
+  const entries = forSite('times', s.id).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start));
+  const total = entries.reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
+  const thisMonth = todayISO().slice(0, 7);
+  const monthMin = entries.filter(e => e.date.startsWith(thisMonth)).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
+  main.append(h('div', { class: 'stats' },
+    h('div', { class: 'stat' }, h('div', { class: 'n' }, fmtHours(monthMin).replace(' Std.', '')), h('div', { class: 'l' }, 'Stunden diesen Monat')),
+    h('div', { class: 'stat' }, h('div', { class: 'n' }, fmtHours(total).replace(' Std.', '')), h('div', { class: 'l' }, 'Stunden gesamt'))));
+  if (!entries.length) main.append(h('div', { class: 'empty' }, 'Noch keine Arbeitszeiten.', h('br'), 'Tippe unten auf „Arbeitszeit“.'));
+  for (const e of entries) {
+    const min = workMinutes(e);
+    e._el = h('div', { class: 'entry', onclick: () => go('site/' + s.id + '/time/' + e.id) },
+      h('div', { class: 'txt' },
+        h('div', { class: 'date' }, fmtDate(e.date)),
+        h('div', { class: 'det' }, e.start + ' – ' + e.end + ' Uhr' + (e.pause && e.pauseMin ? ' · Pause ' + e.pauseMin + ' Min.' : ' · ohne Pause'))),
+      h('div', { class: 'hrs' }, fmtHours(min)));
+  }
+  main.append(...groupByMonth(entries, list => fmtHours(list.reduce((sum, e) => sum + (workMinutes(e) || 0), 0))));
+  app.append(h('button', { class: 'fab', onclick: () => go('site/' + s.id + '/time/new') }, icon('plus'), 'Arbeitszeit'));
+}
+
+function tabReports(s, main) {
+  const entries = forSite('reports', s.id).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  if (!entries.length) main.append(h('div', { class: 'empty' }, 'Noch keine Tagesberichte.', h('br'), 'Hier trägst du ein, was an einem Tag gemacht wurde.'));
+  for (const e of entries) {
+    e._el = h('div', { class: 'entry', onclick: () => go('site/' + s.id + '/report/' + e.id) },
+      h('div', { class: 'txt' }, h('div', { class: 'date' }, fmtDate(e.date)), h('div', { class: 'note' }, e.text)));
+  }
+  main.append(...groupByMonth(entries));
+  app.append(h('button', { class: 'fab', onclick: () => go('site/' + s.id + '/report/new') }, icon('plus'), 'Tagesbericht'));
+}
+
+function tabMaterial(s, main) {
+  const items = forSite('materials', s.id);
+  const open = items.filter(m => !m.done).sort((a, b) => a.created - b.created);
+  const done = items.filter(m => m.done).sort((a, b) => b.updated - a.updated);
+
+  const input = h('input', { placeholder: 'Schnell hinzufügen, z. B. Zement', enterkeyhint: 'done' });
+  const add = async () => {
+    const name = input.value.trim();
+    if (!name) return go('site/' + s.id + '/material/new');
+    await save('materials', { id: newId(), siteId: s.id, name, qty: '', unit: '', note: '', done: false });
+    render();
+    const again = app.querySelector('.quick-add input');
+    if (again) again.focus();
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  main.append(h('div', { class: 'quick-add' }, input, h('button', { class: 'icon-btn', 'aria-label': 'Hinzufügen', onclick: add }, icon('plus'))));
+
+  const row = m => h('div', { class: 'mat' + (m.done ? ' done' : '') },
+    h('button', { class: 'check' + (m.done ? ' on' : ''), 'aria-label': m.done ? 'Wieder offen' : 'Erledigt', onclick: async () => {
+      m.done = !m.done; await save('materials', m); render();
+    } }, m.done ? icon('check') : null),
+    h('div', { class: 'txt', onclick: () => go('site/' + s.id + '/material/' + m.id) },
+      h('div', { class: 'name' }, m.name),
+      (m.qty || m.unit || m.note) ? h('div', { class: 'qty' }, [[m.qty, m.unit].filter(Boolean).join(' '), m.note].filter(Boolean).join(' · ')) : null),
+    h('span', { class: 'chev', onclick: () => go('site/' + s.id + '/material/' + m.id) }, icon('chev')));
+
+  main.append(h('div', { class: 'section-title' }, 'Noch besorgen (' + open.length + ')'));
+  main.append(open.length ? h('div', { class: 'box' }, open.map(row)) : h('p', { class: 'small' }, 'Alles da.'));
+  if (done.length) {
+    main.append(h('div', { class: 'section-title' }, 'Erledigt (' + done.length + ')'), h('div', { class: 'box' }, done.map(row)));
+    main.append(h('button', { class: 'btn ghost mt', onclick: async () => {
+      if (!confirm(done.length + ' erledigte Einträge aus der Liste entfernen?')) return;
+      for (const m of done) await remove('materials', m.id);
+      render();
+    } }, 'Erledigte entfernen'));
+  }
+  app.append(h('button', { class: 'fab', onclick: () => go('site/' + s.id + '/material/new') }, icon('plus'), 'Material'));
+}
+
+// ====================== Formulare ======================
+function field(label, input) { return h('label', { class: 'field' }, h('span', {}, label), input); }
+function formCard(title, ic, ...kids) { return h('div', { class: 'form-card' }, h('h3', {}, icon(ic), title), kids); }
+function formPage(title, form, onDelete) {
+  app.append(topbar(title, { back: true, right: h('button', { class: 'text-btn', onclick: () => form.requestSubmit() }, 'Speichern') }),
+    h('main', {}, form, onDelete ? h('button', { class: 'btn danger mt', type: 'button', onclick: onDelete }, icon('trash'), 'Löschen') : null));
+}
+
+function viewSiteForm(id) {
+  const s = id ? byId('sites', id) : {};
+  const inp = (name, attrs = {}) => h('input', { name, value: s[name] || '', ...attrs });
+  const form = h('form', { class: 'form', autocomplete: 'off' },
+    formCard('Baustelle', 'site',
+      field('Name der Baustelle *', inp('name', { required: true, placeholder: 'z. B. Obernbreit, Neubau Müller' }))),
+    formCard('Adresse', 'pin',
+      field('Straße und Hausnummer', inp('street', { placeholder: 'Hauptstraße 12' })),
+      h('div', { class: 'row-zip' },
+        field('PLZ', inp('zip', { inputmode: 'numeric', placeholder: '97342', maxlength: 5 })),
+        field('Ort', inp('city', { placeholder: 'Obernbreit' })))),
+    formCard('Kontakt', 'user',
+      field('Ansprechpartner', inp('contact', { placeholder: 'z. B. Herr Müller (Bauherr)' })),
+      field('Telefonnummer', inp('phone', { type: 'tel', inputmode: 'tel', placeholder: '0171 1234567' }))),
+    formCard('Notizen', 'note',
+      field('Zufahrt, Schlüssel, Besonderheiten …', h('textarea', { name: 'notes', rows: 4, value: s.notes || '' }))),
+    h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const obj = id ? { ...s } : { id: newId() };
+    for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'notes']) obj[k] = form.elements[k].value.trim();
+    if (!obj.name) return form.elements.name.focus();
+    await save('sites', obj);
+    toast('Gespeichert');
+    if (id) back(); else go('site/' + obj.id + '/info', true);
+  });
+  formPage(id ? 'Baustelle bearbeiten' : 'Neue Baustelle', form);
+  if (!id) form.elements.name.focus();
+}
+
+function viewTimeForm(siteId, id) {
+  const e = id ? byId('times', id) : null;
+  if (id && !e) return go('site/' + siteId + '/zeiten', true);
+  // Vorschlag: Zeiten vom letzten Eintrag dieser Baustelle übernehmen
+  const last = forSite('times', siteId).sort((a, b) => b.created - a.created)[0];
+  const v = e || { date: todayISO(), start: last ? last.start : '07:00', end: last ? last.end : '16:00',
+    pause: last ? last.pause : true, pauseMin: last ? last.pauseMin : 30, note: '' };
+  let pause = !!v.pause;
+  let pauseMin = Number(v.pauseMin) || 30;
+
+  const date = h('input', { type: 'date', name: 'date', value: v.date, required: true });
+  const start = h('input', { type: 'time', name: 'start', value: v.start, required: true });
+  const end = h('input', { type: 'time', name: 'end', value: v.end, required: true });
+  const sw = h('button', { type: 'button', class: 'switch', 'aria-label': 'Pause gemacht' });
+  const pauseInput = h('input', { type: 'number', inputmode: 'numeric', min: 0, max: 600, step: 5, value: pauseMin });
+  const chips = h('div', { class: 'chips' });
+  const pauseBox = h('div', {}, chips, field('Pause in Minuten', pauseInput));
+  const result = h('div', { class: 'result' });
+  const note = h('textarea', { name: 'note', rows: 2, value: v.note || '', placeholder: 'optional' });
+
+  const update = () => {
+    sw.classList.toggle('on', pause);
+    pauseBox.hidden = !pause;
+    chips.textContent = '';
+    for (const m of [15, 30, 45, 60]) chips.append(h('button', { type: 'button', class: 'chip' + (pauseMin === m ? ' on' : ''),
+      onclick: () => { pauseMin = m; pauseInput.value = m; update(); } }, m + ' Min.'));
+    const min = workMinutes({ start: start.value, end: end.value, pause, pauseMin });
+    result.textContent = '';
+    result.classList.toggle('err', min != null && min <= 0);
+    if (min == null) result.append(h('div', { class: 'l' }, 'Beginn und Ende eintragen'));
+    else if (min <= 0) result.append(h('div', { class: 'l' }, 'Das Ende muss nach dem Beginn liegen.'));
+    else result.append(h('div', { class: 'n' }, fmtHours(min)), h('div', { class: 'l' }, 'Arbeitszeit (' + decHours(min) + ' Stunden)'));
+  };
+  sw.addEventListener('click', () => { pause = !pause; update(); });
+  pauseInput.addEventListener('input', () => { pauseMin = Math.max(0, Number(pauseInput.value) || 0); update(); });
+  start.addEventListener('input', update);
+  end.addEventListener('input', update);
+
+  const form = h('form', { class: 'form' },
+    formCard('Tag', 'clock', field('Datum', date)),
+    formCard('Arbeitszeit', 'clock',
+      h('div', { class: 'row2' }, field('Beginn', start), field('Ende', end)),
+      h('div', { class: 'toggle' }, h('span', {}, 'Pause gemacht?'), sw),
+      pauseBox),
+    result,
+    formCard('Bemerkung', 'note', field('z. B. Regen, Überstunden', note)),
+    h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const min = workMinutes({ start: start.value, end: end.value, pause, pauseMin });
+    if (!date.value || min == null || min <= 0) { toast('Bitte Datum, Beginn und Ende prüfen'); return; }
+    const obj = e ? { ...e } : { id: newId(), siteId };
+    Object.assign(obj, { date: date.value, start: start.value, end: end.value, pause, pauseMin: pause ? pauseMin : 0, note: note.value.trim() });
+    delete obj._el;
+    await save('times', obj);
+    toast('Arbeitszeit gespeichert');
+    back();
+  });
+  formPage(e ? 'Arbeitszeit ändern' : 'Arbeitszeit eintragen', form, e ? async () => {
+    if (!confirm('Diesen Eintrag löschen?')) return;
+    await remove('times', e.id); toast('Gelöscht'); back();
+  } : null);
+  update();
+}
+
+function viewReportForm(siteId, id) {
+  const e = id ? byId('reports', id) : null;
+  if (id && !e) return go('site/' + siteId + '/berichte', true);
+  const date = h('input', { type: 'date', value: e ? e.date : todayISO(), required: true });
+  const text = h('textarea', { rows: 8, value: e ? e.text : '', placeholder: 'z. B. Schalung gestellt, Bodenplatte betoniert, Lieferung Ziegel angenommen …' });
+  const form = h('form', { class: 'form' },
+    formCard('Tag', 'clock', field('Datum', date)),
+    formCard('Was wurde gemacht?', 'book', field('Tätigkeiten', text)),
+    h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!date.value || !text.value.trim()) { toast('Bitte Datum und Text eintragen'); return; }
+    const obj = e ? { ...e } : { id: newId(), siteId };
+    Object.assign(obj, { date: date.value, text: text.value.trim() });
+    delete obj._el;
+    await save('reports', obj);
+    toast('Tagesbericht gespeichert');
+    back();
+  });
+  formPage(e ? 'Tagesbericht ändern' : 'Tagesbericht', form, e ? async () => {
+    if (!confirm('Diesen Tagesbericht löschen?')) return;
+    await remove('reports', e.id); toast('Gelöscht'); back();
+  } : null);
+  if (!e) text.focus();
+}
+
+const UNITS = ['', 'Stück', 'm', 'm²', 'm³', 'kg', 't', 'l', 'Sack', 'Palette', 'Rolle', 'Paket', 'Eimer'];
+function viewMaterialForm(siteId, id) {
+  const m = id ? byId('materials', id) : null;
+  if (id && !m) return go('site/' + siteId + '/material', true);
+  const name = h('input', { value: m ? m.name : '', required: true, placeholder: 'z. B. Zement, Schrauben 5x60' });
+  const qty = h('input', { inputmode: 'decimal', value: m ? m.qty : '', placeholder: 'z. B. 10' });
+  const unit = h('select', {}, UNITS.map(u => h('option', { value: u }, u || '–')));
+  unit.value = m ? m.unit : '';
+  const note = h('input', { value: m ? m.note : '', placeholder: 'z. B. bei Baustoffhandel bestellen' });
+  const form = h('form', { class: 'form' },
+    formCard('Material', 'box',
+      field('Was? *', name),
+      h('div', { class: 'row-qty' }, field('Menge', qty), field('Einheit', unit)),
+      field('Bemerkung', note)),
+    h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!name.value.trim()) return name.focus();
+    const obj = m ? { ...m } : { id: newId(), siteId, done: false };
+    Object.assign(obj, { name: name.value.trim(), qty: qty.value.trim(), unit: unit.value, note: note.value.trim() });
+    await save('materials', obj);
+    toast('Gespeichert');
+    back();
+  });
+  formPage(m ? 'Material ändern' : 'Material hinzufügen', form, m ? async () => {
+    await remove('materials', m.id); toast('Gelöscht'); back();
+  } : null);
+  if (!m) name.focus();
+}
+
+// ====================== Menü: Datensicherung ======================
+async function openMenu() {
+  const fileInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
+  let info = data.sites.length + ' Baustelle(n), ' + data.times.length + ' Arbeitszeit(en), ' + data.reports.length + ' Tagesbericht(e) auf diesem Handy.';
+  const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
+    h('div', { class: 'sheet-inner' },
+      h('h3', {}, 'Datensicherung'),
+      h('p', { class: 'small' }, 'Alle Daten liegen nur auf diesem Handy. Mach ab und zu eine Sicherung, damit nichts verloren geht, wenn das Handy kaputt geht. ' + info),
+      h('button', { class: 'btn', onclick: exportData }, 'Sicherung speichern'),
+      h('button', { class: 'btn ghost', onclick: () => fileInput.click() }, 'Sicherung einlesen'),
+      h('button', { class: 'btn ghost', onclick: () => sheet.remove() }, 'Schließen'),
+      fileInput));
+  fileInput.addEventListener('change', async () => {
+    const f = fileInput.files[0];
+    if (f) { await importData(f); sheet.remove(); render(); }
+  });
+  document.body.append(sheet);
+}
+function exportData() {
+  const clean = {};
+  for (const s of STORES) clean[s] = data[s].map(({ _el, ...rest }) => rest);
+  const blob = new Blob([JSON.stringify({ app: 'baustellen', version: 2, exported: new Date().toISOString(), ...clean }, null, 2)], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: 'baustellen-sicherung-' + todayISO() + '.json' });
+  document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast('Sicherung gespeichert (Downloads)');
-});
-
-$('importBtn').addEventListener('click', () => $('importFile').click());
-$('importFile').addEventListener('change', async e => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
+}
+const FIELDS = {
+  sites: { name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', notes: 's' },
+  times: { siteId: 's', date: 's', start: 's', end: 's', pause: 'b', pauseMin: 'n', note: 's' },
+  reports: { siteId: 's', date: 's', text: 's' },
+  materials: { siteId: 's', name: 's', qty: 's', unit: 's', note: 's', done: 'b' },
+};
+async function importData(file) {
   try {
     const json = JSON.parse(await file.text());
     if (json.app !== 'baustellen' || !Array.isArray(json.sites)) throw new Error('falsches Format');
-    const valid = json.sites.filter(s => s && typeof s.id === 'string' && typeof s.name === 'string');
-    if (!confirm(valid.length + ' Baustelle(n) einlesen? Gleiche Einträge werden überschrieben, andere bleiben erhalten.')) return;
-    for (const s of valid) {
-      const clean = { id: s.id, created: Number(s.created) || Date.now(), updated: Number(s.updated) || Date.now() };
-      for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'notes']) clean[k] = String(s[k] || '');
-      await putSite(clean);
+    const count = json.sites.length;
+    if (!confirm('Sicherung mit ' + count + ' Baustelle(n) einlesen? Gleiche Einträge werden überschrieben, andere bleiben erhalten.')) return;
+    for (const st of STORES) {
+      for (const x of (Array.isArray(json[st]) ? json[st] : [])) {
+        if (!x || typeof x.id !== 'string') continue;
+        const o = { id: x.id, created: Number(x.created) || Date.now() };
+        for (const [k, t] of Object.entries(FIELDS[st])) o[k] = t === 'b' ? !!x[k] : t === 'n' ? Number(x[k]) || 0 : String(x[k] ?? '');
+        await run(st, 'readwrite', s => s.put({ ...o, updated: Number(x.updated) || Date.now() }));
+      }
     }
-    await reload();
-    renderList();
-    $('menu').hidden = true;
-    toast(valid.length + ' eingelesen');
+    await loadAll();
+    toast('Sicherung eingelesen');
   } catch (err) {
     alert('Die Datei konnte nicht gelesen werden: ' + err.message);
   }
-});
+}
 
-// ---------- Start ----------
+// ====================== Start ======================
 (async function init() {
   db = await openDB();
-  // Browser bitten, die Daten nicht automatisch zu löschen
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  await reload();
-  history.replaceState(null, '', location.pathname);
-  goList();
+  await loadAll();
+  render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
