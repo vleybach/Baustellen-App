@@ -79,7 +79,7 @@ function viewToolForm(id) {
 }
 
 async function moveTool(t, siteId, text) {
-  const c = { ...t, siteId, history: [...(t.history || []), { date: todayISO(), text }] };
+  const c = { ...t, siteId, loan: null, history: [...(t.history || []), { date: todayISO(), text }] };
   await save('tools', c);
   return c;
 }
@@ -142,7 +142,7 @@ function viewLend(id) {
     ev.preventDefault();
     if (!name.value.trim()) return name.focus();
     const loan = { name: name.value.trim(), phone: phone.value.trim(), address: addr.value.trim(), since: date.value || todayISO() };
-    await save('tools', { ...t, loan, history: [...(t.history || []), { date: loan.since, text: 'Verliehen an ' + loan.name }] });
+    await save('tools', { ...t, loan, siteId: null, history: [...(t.history || []), { date: loan.since, text: 'Verliehen an ' + loan.name }] });
     toast('Verliehen an ' + loan.name);
     back();
   });
@@ -177,6 +177,11 @@ function viewToolPick(siteId) {
     toast(t.name + ' ist jetzt auf ' + s.name);
     render();
   }))));
+}
+
+// Ein Werkzeug ist immer an genau einem Ort: Werkstatt, eine Baustelle oder verliehen.
+async function fixToolPlaces() {
+  for (const t of data.tools) if (t.loan && t.siteId) await save('tools', { ...t, siteId: null });
 }
 
 // ====================== Kalender ======================

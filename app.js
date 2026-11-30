@@ -982,6 +982,7 @@ async function importData(file) {
       }
     }
     await loadAll();
+    await fixToolPlaces();
     toast('Sicherung eingelesen');
   } catch (err) {
     alert('Die Datei konnte nicht gelesen werden: ' + err.message);
@@ -990,7 +991,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {
@@ -1033,6 +1034,7 @@ async function mergeReports() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadAll();
   await mergeReports();
+  await fixToolPlaces();
   history.replaceState({ depth: 0 }, '', location.hash || '#');
   render();
   if (sessionStorage.getItem('updated')) { sessionStorage.removeItem('updated'); toast('Aktualisiert (Version ' + APP_VERSION + ')'); }
