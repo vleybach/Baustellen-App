@@ -120,7 +120,7 @@ textarea { resize: vertical; min-height: 110px; }
 .chip { border: 1px solid var(--border); background: var(--bg); border-radius: 999px; padding: 8px 14px; font-size: .95rem; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-.result { background: var(--accent-soft); color: var(--accent); border-radius: var(--radius); padding: 16px; text-align: center; margin: 6px 0 14px; }
+.result { background: var(--accent-soft); color: var(--text); border-radius: var(--radius); padding: 16px; text-align: center; margin: 6px 0 14px; }
 .result .n { font-size: 1.8rem; font-weight: 700; }
 .result .l { font-size: .85rem; }
 .result.err { background: #fdecea; color: var(--danger); }
@@ -199,3 +199,27 @@ svg.kind { width: 60%; height: 60%; fill: none; stroke: #111; stroke-width: 2.2;
 .crow:first-child { border-top: 0; }
 .crow.total { font-weight: 700; background: var(--surface); }
 .small.warn { color: var(--danger); margin-top: 10px; }
+
+/* Materialliste */
+.share-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; }
+.share-row .btn + .btn { margin-top: 0; }
+.mqty { font-weight: 700; white-space: nowrap; text-align: right; }
+.mat .txt { cursor: pointer; }
+
+/* Katalog-Auswahl */
+.choice { display: grid; gap: 12px; }
+.func.big { min-height: 130px; }
+.opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.opt { border: 1px solid var(--border); border-radius: 18px; background: var(--bg); padding: 16px 10px; display: flex; flex-direction: column;
+  align-items: center; gap: 8px; text-align: center; min-height: 150px; justify-content: center; }
+.opt:active { background: var(--surface); border-color: #111; }
+.ocircle { width: 76px; height: 76px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; }
+.ocircle svg.kind { width: 64%; height: 64%; }
+.olbl { font-weight: 600; font-size: .95rem; line-height: 1.2; }
+.osub { font-size: .8rem; color: var(--muted); }
+.bigtxt { font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; }
+.bigtxt.long { font-size: 1rem; }
+.crumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.crumb { background: #111; color: #fff; border-radius: 999px; padding: 6px 12px; font-size: .85rem; }
+.pname { font-weight: 700; font-size: 1.05rem; margin-bottom: 4px; }
+.result { color: var(--text); }

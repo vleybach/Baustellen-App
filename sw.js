@@ -1,8 +1,8 @@
 // Service Worker: speichert die App-Dateien auf dem Handy, damit sie ohne Internet läuft.
 // Er schickt keine Daten irgendwohin.
-const CACHE = 'baustellen-v6';
+const CACHE = 'baustellen-v7';
 const FILES = [
-  './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
+  './', 'index.html', 'style.css', 'catalog.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192-v3.png', 'icons/icon-512-v3.png', 'icons/icon-maskable-512-v3.png'
 ];
 

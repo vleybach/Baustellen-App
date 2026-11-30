@@ -4,13 +4,13 @@
 
 // ====================== Datenbank ======================
 const DB_NAME = 'baustellen';
-const STORES = ['sites', 'times', 'reports', 'materials', 'payments'];
+const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog'];
 let db;
-const data = { sites: [], times: [], reports: [], materials: [], payments: [] };
+const data = { sites: [], times: [], reports: [], materials: [], payments: [], catalog: [] };
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 3);
+    const req = indexedDB.open(DB_NAME, 4);
     req.onupgradeneeded = () => {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' });
     };
@@ -85,6 +85,8 @@ const ICONS = {
   site: '<path d="M3 21h18M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/>',
   save: '<path d="M5 12l5 5 9-10"/>',
   euro: '<path d="M17 6.5A7 7 0 007 12a7 7 0 0010 5.5"/><path d="M4 10h9M4 14h9"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/>',
   refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>',
 };
 function icon(name) {
@@ -155,12 +157,21 @@ const forSite = (store, siteId) => data[store].filter(x => x.siteId === siteId);
 
 // ====================== Navigation ======================
 // Adressen in der App (#/...). So funktioniert auch die Zurück-Taste von Android.
+const depth = () => (history.state && history.state.depth) || 0;
 function go(path, replace) {
-  if (replace) { history.replaceState(null, '', '#' + path); render(); }
-  else location.hash = path;
+  if (replace) history.replaceState({ depth: depth() }, '', '#' + path);
+  else history.pushState({ depth: depth() + 1 }, '', '#' + path);
+  render();
 }
 const back = () => history.back();
-window.addEventListener('hashchange', render);
+window.addEventListener('popstate', render);
+// Zurück zur Materialliste (über alle Katalog-Schritte hinweg)
+function backToList(siteId) {
+  const listDepth = Number(sessionStorage.getItem('matList:' + siteId));
+  const steps = depth() - listDepth;
+  if (sessionStorage.getItem('matList:' + siteId) !== null && steps > 0) history.go(-steps);
+  else go('site/' + siteId + '/material', true);
+}
 
 function topbar(title, opts = {}) {
   return h('header', { class: 'topbar' + (opts.big ? ' big' : '') },
@@ -181,7 +192,12 @@ function render() {
     if (c === 'time' && d) return viewTimeForm(b, d === 'new' ? null : d);
     if (c === 'report' && d) return viewReportForm(b, d === 'new' ? null : d);
     if (c === 'pay' && d) return viewPayForm(b, d === 'new' ? null : d);
-    if (c === 'material' && d) return viewMaterialForm(b, d === 'new' ? null : d);
+    if (c === 'material' && d === 'new') return viewMatAdd(b);
+    if (c === 'material' && d === 'custom') return viewCustomForm(b);
+    if (c === 'material' && d) return viewMaterialForm(b, d);
+    if (c === 'cat' && !d) return viewCatalogRoot(b);
+    if (c === 'cat' && d === 'eigene') return parts[4] ? viewCustomQty(b, parts[4]) : viewCustomList(b);
+    if (c === 'cat' && d) return viewCatalogStep(b, d, parts[4] || '');
     return viewSite(b, c);
   }
   go('', true);
@@ -455,48 +471,268 @@ function viewPayForm(siteId, id) {
   } : null);
 }
 
+function matLine(m) { return [m.qty, m.unit].filter(Boolean).join(' '); }
+function shareText(s) {
+  const open = forSite('materials', s.id).filter(m => !m.done).sort((a, b) => a.created - b.created);
+  const lines = ['Materialliste: ' + s.name + (s.city ? ' (' + s.city + ')' : ''), 'Stand: ' + fmtDate(todayISO()), ''];
+  if (!open.length) lines.push('Alles besorgt.');
+  for (const m of open) {
+    lines.push('• ' + [matLine(m), m.name].filter(Boolean).join('  '));
+    if (m.spec) lines.push('   ' + m.spec);
+    if (m.note) lines.push('   ' + m.note);
+  }
+  return lines.join('\n');
+}
+async function shareList(s) {
+  const text = shareText(s);
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Materialliste ' + s.name, text }); } catch (e) { /* abgebrochen */ }
+  } else {
+    await copyList(s);
+  }
+}
+async function copyList(s) {
+  try { await navigator.clipboard.writeText(shareText(s)); toast('Liste kopiert'); }
+  catch (e) { toast('Kopieren nicht möglich'); }
+}
+
 function tabMaterial(s, main) {
+  sessionStorage.setItem('matList:' + s.id, String(depth()));
   const items = forSite('materials', s.id);
   const open = items.filter(m => !m.done).sort((a, b) => a.created - b.created);
   const done = items.filter(m => m.done).sort((a, b) => b.updated - a.updated);
 
-  const input = h('input', { placeholder: 'Schnell hinzufügen, z. B. Zement', enterkeyhint: 'done' });
-  const add = async () => {
-    const name = input.value.trim();
-    if (!name) return go('site/' + s.id + '/material/new');
-    await save('materials', { id: newId(), siteId: s.id, name, qty: '', unit: '', note: '', done: false });
-    render();
-    const again = app.querySelector('.quick-add input');
-    if (again) again.focus();
-  };
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-  main.append(h('div', { class: 'quick-add' }, input, h('button', { class: 'icon-btn', 'aria-label': 'Hinzufügen', onclick: add }, icon('plus'))));
-
   const row = m => h('div', { class: 'mat' + (m.done ? ' done' : '') },
-    h('button', { class: 'check' + (m.done ? ' on' : ''), 'aria-label': m.done ? 'Wieder offen' : 'Erledigt', onclick: async () => {
+    h('button', { class: 'check' + (m.done ? ' on' : ''), 'aria-label': m.done ? 'Wieder offen' : 'Besorgt', onclick: async () => {
       m.done = !m.done; await save('materials', m); render();
     } }, m.done ? icon('check') : null),
     h('div', { class: 'txt', onclick: () => go('site/' + s.id + '/material/' + m.id) },
       h('div', { class: 'name' }, m.name),
-      (m.qty || m.unit || m.note) ? h('div', { class: 'qty' }, [[m.qty, m.unit].filter(Boolean).join(' '), m.note].filter(Boolean).join(' · ')) : null),
-    h('span', { class: 'chev', onclick: () => go('site/' + s.id + '/material/' + m.id) }, icon('chev')));
+      m.spec ? h('div', { class: 'qty' }, m.spec) : null,
+      m.note ? h('div', { class: 'qty' }, m.note) : null),
+    matLine(m) ? h('div', { class: 'mqty' }, matLine(m)) : null);
 
+  main.append(h('div', { class: 'share-row' },
+    h('button', { class: 'btn', onclick: () => shareList(s) }, icon('share'), 'Teilen'),
+    h('button', { class: 'btn ghost', onclick: () => copyList(s) }, icon('copy'), 'Kopieren')));
   main.append(h('div', { class: 'section-title' }, 'Noch besorgen (' + open.length + ')'));
-  main.append(open.length ? h('div', { class: 'box' }, open.map(row)) : h('p', { class: 'small' }, 'Alles da.'));
+  main.append(open.length ? h('div', { class: 'box' }, open.map(row))
+    : h('div', { class: 'empty' }, items.length ? 'Alles besorgt.' : 'Noch nichts auf der Liste.', h('br'), 'Tippe unten auf „Material“.'));
   if (done.length) {
-    main.append(h('div', { class: 'section-title' }, 'Erledigt (' + done.length + ')'), h('div', { class: 'box' }, done.map(row)));
+    main.append(h('div', { class: 'section-title' }, 'Besorgt (' + done.length + ')'), h('div', { class: 'box' }, done.map(row)));
     main.append(h('button', { class: 'btn ghost mt', onclick: async () => {
-      if (!confirm(done.length + ' erledigte Einträge aus der Liste entfernen?')) return;
+      if (!confirm(done.length + ' besorgte Einträge aus der Liste entfernen?')) return;
       for (const m of done) await remove('materials', m.id);
       render();
-    } }, 'Erledigte entfernen'));
+    } }, 'Besorgte entfernen'));
   }
   app.append(h('button', { class: 'fab', onclick: () => go('site/' + s.id + '/material/new') }, icon('plus'), 'Material'));
 }
 
+// ====================== Material hinzufügen: Katalog ======================
+function cIcon(name) {
+  const sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  sv.setAttribute('viewBox', '0 0 48 48');
+  sv.setAttribute('class', 'kind');
+  sv.innerHTML = CI[name] || CI.eigene;
+  return sv;
+}
+function rectIcon(w, hgt) {
+  const sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  sv.setAttribute('viewBox', '0 0 48 48');
+  sv.setAttribute('class', 'kind');
+  const k = 36 / Math.max(w, hgt), rw = w * k, rh = hgt * k;
+  const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  r.setAttribute('x', 24 - rw / 2); r.setAttribute('y', 24 - rh / 2); r.setAttribute('width', rw); r.setAttribute('height', rh);
+  r.setAttribute('fill', '#e9d3a8'); r.setAttribute('stroke', '#111'); r.setAttribute('stroke-width', '1.6');
+  sv.append(r);
+  return sv;
+}
+function subPage(title, siteName) {
+  app.append(h('header', { class: 'topbar' },
+    h('button', { class: 'icon-btn', 'aria-label': 'Zurück', onclick: back }, icon('back')),
+    h('div', { class: 'ttl' }, h('h1', {}, title), siteName ? h('div', { class: 'tsite' }, siteName) : null)));
+  const main = h('main');
+  app.append(main);
+  return main;
+}
+function optGrid(opts) { return h('div', { class: 'opts' }, opts); }
+function optBtn(label, visual, onclick, sub) {
+  return h('button', { class: 'opt', onclick }, h('span', { class: 'ocircle' }, visual), h('span', { class: 'olbl' }, label), sub ? h('span', { class: 'osub' }, sub) : null);
+}
+function bigText(t) { return h('span', { class: 'bigtxt' + (t.length > 4 ? ' long' : '') }, t); }
+
+function viewMatAdd(siteId) {
+  const s = byId('sites', siteId);
+  const main = subPage('Material hinzufügen', s.name);
+  main.append(h('div', { class: 'choice' },
+    h('button', { class: 'func big', onclick: () => go('site/' + siteId + '/cat') },
+      h('span', { class: 'fico' }, icon('book')), h('span', { class: 'flbl' }, 'Aus dem Katalog'),
+      h('span', { class: 'fsub' }, 'Holz, Schrauben, Nägel, Verbinder … Schritt für Schritt auswählen')),
+    h('button', { class: 'func big', onclick: () => go('site/' + siteId + '/material/custom') },
+      h('span', { class: 'fico' }, icon('edit')), h('span', { class: 'flbl' }, 'Neu eingeben'),
+      h('span', { class: 'fsub' }, 'Spezialteil oder etwas, das nicht im Katalog ist'))));
+}
+
+function viewCatalogRoot(siteId) {
+  const s = byId('sites', siteId);
+  const main = subPage('Katalog', s.name);
+  main.append(optGrid([
+    ...CATALOG.map(c => optBtn(c.l, cIcon(c.icon), () => go('site/' + siteId + '/cat/' + c.id))),
+    optBtn('Eigene Artikel', cIcon('eigene'), () => go('site/' + siteId + '/cat/eigene'), data.catalog.length + ' gespeichert'),
+  ]));
+}
+
+// Auswahl aus dem Pfad (z. B. "2-0-5") Schritt für Schritt nachbauen
+function resolveSteps(cat, path) {
+  const idx = path ? path.split('-').map(Number) : [];
+  const sel = {}, chosen = [];
+  let next = null;
+  for (const st of cat.steps) {
+    if (st.when && !st.when(sel)) continue;
+    const opts = typeof st.opts === 'function' ? st.opts(sel) : st.opts;
+    if (!idx.length) { next = { st, opts }; break; }
+    const op = opts[idx.shift()];
+    if (!op) return null;
+    sel[st.key] = op.v;
+    chosen.push({ q: st.q, l: op.l });
+  }
+  return { sel, chosen, next };
+}
+
+function viewCatalogStep(siteId, catId, path) {
+  const s = byId('sites', siteId);
+  const cat = CATALOG.find(c => c.id === catId);
+  if (!cat) return go('site/' + siteId + '/cat', true);
+  const r = resolveSteps(cat, path);
+  if (!r) return go('site/' + siteId + '/cat/' + catId, true);
+  const crumbs = r.chosen.length ? h('div', { class: 'crumbs' }, r.chosen.map(c => h('span', { class: 'crumb' }, c.l))) : null;
+
+  if (r.next) {
+    const main = subPage(r.next.st.q, cat.l);
+    if (crumbs) main.append(crumbs);
+    main.append(optGrid(r.next.opts.map((op, i) => optBtn(op.l,
+      op.rect ? rectIcon(op.rect[0], op.rect[1]) : op.icon ? cIcon(op.icon) : bigText(op.big || op.l),
+      () => go('site/' + siteId + '/cat/' + catId + '/' + (path ? path + '-' : '') + i)))));
+    return;
+  }
+
+  // Letzter Schritt: Maße, Menge, hinzufügen
+  const main = subPage('Fast fertig', cat.l);
+  if (crumbs) main.append(crumbs);
+  const inputs = cat.inputs(r.sel).map(inp => ({ ...inp, el: h('input', { inputmode: inp.type === 'num' ? 'decimal' : 'text', placeholder: inp.placeholder || '' }) }));
+  const qty = h('input', { inputmode: 'decimal', value: '1' });
+  const unit = h('select', {}, cat.units.map(u => h('option', { value: u }, u)));
+  unit.value = cat.unit;
+  const note = h('input', { placeholder: 'optional' });
+  const preview = h('div', { class: 'result' });
+  const values = () => { const v = { ...r.sel }; for (const i of inputs) v[i.key] = i.el.value.trim(); return v; };
+  const upd = () => {
+    const t = cat.text(values());
+    preview.textContent = '';
+    preview.append(h('div', { class: 'pname' }, (qty.value.trim() ? qty.value.trim() + ' ' + unit.value + '  ' : '') + t.name),
+      h('div', { class: 'l' }, t.spec.filter(Boolean).join(' · ')));
+  };
+  for (const i of inputs) i.el.addEventListener('input', upd);
+  qty.addEventListener('input', upd); unit.addEventListener('change', upd);
+  const form = h('form', { class: 'form' },
+    inputs.length ? formCard('Maße', 'edit', inputs.map(i => field(i.label + (i.required ? ' *' : ''), i.el))) : null,
+    formCard('Menge', 'box', h('div', { class: 'row-qty' }, field('Menge', qty), field('Einheit', unit)), field('Bemerkung', note)),
+    preview,
+    h('button', { class: 'btn', type: 'submit' }, icon('plus'), 'Zur Liste hinzufügen'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    for (const i of inputs) if (i.required && !i.el.value.trim()) { toast('Bitte ' + i.label.replace(/ in .*/, '') + ' eintragen'); i.el.focus(); return; }
+    const t = cat.text(values());
+    await save('materials', { id: newId(), siteId, cat: cat.id, name: t.name, spec: t.spec.filter(Boolean).join(' · '),
+      qty: qty.value.trim(), unit: unit.value, note: note.value.trim(), done: false });
+    toast('Zur Liste hinzugefügt');
+    backToList(siteId);
+  });
+  main.append(form);
+  upd();
+  if (inputs[0]) inputs[0].el.focus();
+}
+
+// ====================== Eigene Artikel ======================
+const CAT_NAMES = () => [...CATALOG.map(c => [c.id, c.l]), ['sonst', 'Sonstiges']];
+function viewCustomForm(siteId) {
+  const s = byId('sites', siteId);
+  const main = subPage('Neu eingeben', s.name);
+  const name = h('input', { required: true, placeholder: 'z. B. Firstentlüftungselement' });
+  const spec = h('input', { placeholder: 'optional, z. B. Hersteller, Farbe, Maße' });
+  const cat = h('select', {}, CAT_NAMES().map(([v, l]) => h('option', { value: v }, l)));
+  cat.value = 'sonst';
+  const qty = h('input', { inputmode: 'decimal', value: '1' });
+  const unit = h('select', {}, UNITS.filter(Boolean).map(u => h('option', { value: u }, u)));
+  unit.value = 'Stück';
+  const note = h('input', { placeholder: 'optional' });
+  let toCatalog = true;
+  const sw = h('button', { type: 'button', class: 'switch on', 'aria-label': 'Zum Katalog hinzufügen', onclick: () => { toCatalog = !toCatalog; sw.classList.toggle('on', toCatalog); } });
+  const form = h('form', { class: 'form' },
+    formCard('Artikel', 'box', field('Was? *', name), field('Genauer', spec), field('Kategorie', cat)),
+    formCard('Menge', 'box', h('div', { class: 'row-qty' }, field('Menge', qty), field('Einheit', unit)), field('Bemerkung', note)),
+    h('div', { class: 'form-card' }, h('div', { class: 'toggle' }, h('span', {}, 'Zum Katalog hinzufügen', h('br'), h('small', { class: 'small' }, 'Dann findest du es später unter „Eigene Artikel“.')), sw)),
+    h('button', { class: 'btn', type: 'submit' }, icon('plus'), 'Zur Liste hinzufügen'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!name.value.trim()) return name.focus();
+    await save('materials', { id: newId(), siteId, cat: cat.value, name: name.value.trim(), spec: spec.value.trim(), qty: qty.value.trim(), unit: unit.value, note: note.value.trim(), done: false });
+    if (toCatalog) await save('catalog', { id: newId(), cat: cat.value, name: name.value.trim(), spec: spec.value.trim(), unit: unit.value });
+    toast(toCatalog ? 'Hinzugefügt und im Katalog gespeichert' : 'Zur Liste hinzugefügt');
+    backToList(siteId);
+  });
+  main.append(form);
+  name.focus();
+}
+
+function viewCustomList(siteId) {
+  const s = byId('sites', siteId);
+  const main = subPage('Eigene Artikel', s.name);
+  if (!data.catalog.length) {
+    main.append(h('div', { class: 'empty' }, 'Noch keine eigenen Artikel.', h('br'), 'Wenn du etwas „Neu eingibst“, landet es hier.'),
+      h('button', { class: 'btn', onclick: () => go('site/' + siteId + '/material/custom') }, icon('plus'), 'Neu eingeben'));
+    return;
+  }
+  for (const [cid, cl] of CAT_NAMES()) {
+    const list = data.catalog.filter(x => x.cat === cid).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    if (!list.length) continue;
+    main.append(h('div', { class: 'section-title' }, cl), h('div', { class: 'box' }, list.map(x =>
+      h('div', { class: 'mat' },
+        h('div', { class: 'txt', onclick: () => go('site/' + siteId + '/cat/eigene/' + x.id) }, h('div', { class: 'name' }, x.name), x.spec ? h('div', { class: 'qty' }, x.spec) : null),
+        h('button', { class: 'icon-btn', 'aria-label': 'Aus Katalog löschen', onclick: async () => {
+          if (!confirm('„' + x.name + '“ aus dem Katalog löschen?')) return;
+          await remove('catalog', x.id); render();
+        } }, icon('trash')),
+        h('button', { class: 'icon-btn', 'aria-label': 'Auswählen', onclick: () => go('site/' + siteId + '/cat/eigene/' + x.id) }, icon('chev'))))));
+  }
+}
+
+function viewCustomQty(siteId, itemId) {
+  const x = byId('catalog', itemId);
+  if (!x) return go('site/' + siteId + '/cat/eigene', true);
+  const main = subPage(x.name, 'Eigene Artikel');
+  const qty = h('input', { inputmode: 'decimal', value: '1' });
+  const unit = h('select', {}, UNITS.filter(Boolean).map(u => h('option', { value: u }, u)));
+  unit.value = x.unit || 'Stück';
+  const spec = h('input', { value: x.spec || '' });
+  const note = h('input', { placeholder: 'optional' });
+  const form = h('form', { class: 'form' },
+    formCard('Menge', 'box', field('Genauer', spec), h('div', { class: 'row-qty' }, field('Menge', qty), field('Einheit', unit)), field('Bemerkung', note)),
+    h('button', { class: 'btn', type: 'submit' }, icon('plus'), 'Zur Liste hinzufügen'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    await save('materials', { id: newId(), siteId, cat: x.cat, name: x.name, spec: spec.value.trim(), qty: qty.value.trim(), unit: unit.value, note: note.value.trim(), done: false });
+    toast('Zur Liste hinzugefügt');
+    backToList(siteId);
+  });
+  main.append(form);
+  qty.select();
+}
+
 // ====================== Formulare ======================
 function field(label, input) { return h('label', { class: 'field' }, h('span', {}, label), input); }
-function formCard(title, ic, ...kids) { return h('div', { class: 'form-card' }, h('h3', {}, icon(ic), title), kids); }
+function formCard(title, ic, ...kids) { return h('div', { class: 'form-card' }, h('h3', {}, icon(ic), title), kids.flat(2)); }
 function formPage(title, form, onDelete) {
   app.append(topbar(title, { back: true, right: h('button', { class: 'text-btn', onclick: () => form.requestSubmit() }, 'Speichern') }),
     h('main', {}, form, onDelete ? h('button', { class: 'btn danger mt', type: 'button', onclick: onDelete }, icon('trash'), 'Löschen') : null));
@@ -656,9 +892,11 @@ function viewMaterialForm(siteId, id) {
   const unit = h('select', {}, UNITS.map(u => h('option', { value: u }, u || '–')));
   unit.value = m ? m.unit : '';
   const note = h('input', { value: m ? m.note : '', placeholder: 'z. B. bei Baustoffhandel bestellen' });
+  const spec = h('input', { value: m ? m.spec || '' : '' });
   const form = h('form', { class: 'form' },
     formCard('Material', 'box',
       field('Was? *', name),
+      field('Details', spec),
       h('div', { class: 'row-qty' }, field('Menge', qty), field('Einheit', unit)),
       field('Bemerkung', note)),
     h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
@@ -666,12 +904,12 @@ function viewMaterialForm(siteId, id) {
     ev.preventDefault();
     if (!name.value.trim()) return name.focus();
     const obj = m ? { ...m } : { id: newId(), siteId, done: false };
-    Object.assign(obj, { name: name.value.trim(), qty: qty.value.trim(), unit: unit.value, note: note.value.trim() });
+    Object.assign(obj, { name: name.value.trim(), spec: spec.value.trim(), qty: qty.value.trim(), unit: unit.value, note: note.value.trim() });
     await save('materials', obj);
     toast('Gespeichert');
     back();
   });
-  formPage(m ? 'Material ändern' : 'Material hinzufügen', form, m ? async () => {
+  formPage('Material ändern', form, m ? async () => {
     await remove('materials', m.id); toast('Gelöscht'); back();
   } : null);
   if (!m) name.focus();
@@ -710,7 +948,8 @@ const FIELDS = {
   times: { siteId: 's', date: 's', start: 's', end: 's', pause: 'b', pauseMin: 'n', note: 's', work: 's', rate: 'nn' },
   payments: { siteId: 's', date: 's', amount: 'n', note: 's' },
   reports: { siteId: 's', date: 's', text: 's' },
-  materials: { siteId: 's', name: 's', qty: 's', unit: 's', note: 's', done: 'b' },
+  materials: { siteId: 's', cat: 's', name: 's', spec: 's', qty: 's', unit: 's', note: 's', done: 'b' },
+  catalog: { cat: 's', name: 's', spec: 's', unit: 's' },
 };
 async function importData(file) {
   try {
@@ -735,8 +974,8 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '6';
-const APP_FILES = ['./', 'index.html', 'style.css', 'app.js', 'sw.js', 'manifest.webmanifest',
+const APP_VERSION = '7';
+const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v3.png', 'icons/icon-512-v3.png', 'icons/icon-maskable-512-v3.png'];
 async function updateApp() {
   toast('Wird aktualisiert …');
@@ -778,6 +1017,7 @@ async function mergeReports() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadAll();
   await mergeReports();
+  history.replaceState({ depth: 0 }, '', location.hash || '#');
   render();
   if (sessionStorage.getItem('updated')) { sessionStorage.removeItem('updated'); toast('Aktualisiert (Version ' + APP_VERSION + ')'); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
