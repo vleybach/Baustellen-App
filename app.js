@@ -162,7 +162,6 @@ function render() {
   if (!a) return viewList();
   if (a === 'new') return viewSiteForm(null);
   if (a === 'site' && byId('sites', b)) {
-    if (!c) return go('site/' + b + '/info', true);
     if (c === 'edit') return viewSiteForm(b);
     if (c === 'time' && d) return viewTimeForm(b, d === 'new' ? null : d);
     if (c === 'report' && d) return viewReportForm(b, d === 'new' ? null : d);
@@ -173,23 +172,42 @@ function render() {
 }
 
 // ====================== Liste der Baustellen ======================
+// Bauarten mit Symbolbild (Strichzeichnungen, fest im Code)
+const KINDS = [
+  ['haus', 'Einfamilien­haus', '<path d="M8 30L24 16l16 14"/><path d="M12 27v14h24V27"/><path d="M21 41v-8h6v8"/><path d="M31 19v-4h4v8"/>'],
+  ['mfh', 'Mehrfamilien­haus', '<path d="M12 41V10h24v31"/><path d="M8 41h32"/><path d="M17 15h4M27 15h4M17 22h4M27 22h4M17 29h4M27 29h4"/><path d="M21 41v-6h6v6"/>'],
+  ['garage', 'Garage / Carport', '<path d="M8 22l16-9 16 9"/><path d="M11 20v21M37 20v21"/><path d="M15 41V27h18v14"/><path d="M15 32h18M15 37h18"/>'],
+  ['halle', 'Halle / Gewerbe', '<path d="M7 41V22l9-6v6l9-6v6l9-6v25"/><path d="M34 41V12h5v29"/><path d="M5 41h36"/><path d="M14 33h4M22 33h4"/>'],
+  ['umbau', 'Umbau / Sanierung', '<path d="M27 13a7 7 0 009 9l-14 14a3.5 3.5 0 01-5-5z"/><path d="M27 13l3 3 3-3-3-3"/><path d="M10 12l8 8"/><path d="M8 14l4-4"/>'],
+  ['dach', 'Dach', '<path d="M5 30L24 13l19 17"/><path d="M10 26l14-12.5L38 26"/><path d="M12 32v8h24v-8"/><path d="M31 17v-5h4v9"/>'],
+  ['aussen', 'Außenanlage', '<path d="M24 41V27"/><path d="M24 29c-7 0-11-5-11-10a11 11 0 0122 0c0 5-4 10-11 10z"/><path d="M8 41h32"/>'],
+  ['sonst', 'Sonstiges', '<path d="M12 31a12 12 0 0124 0"/><path d="M8 31h32v4H8z"/><path d="M24 19v-4"/>'],
+];
+function kindIcon(kind) {
+  const k = KINDS.find(x => x[0] === kind) || KINDS[0];
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 48 48');
+  s.setAttribute('class', 'kind');
+  s.innerHTML = k[2];
+  return s;
+}
+
+// ====================== Startseite: Kacheln ======================
 let searchText = '';
 function viewList() {
-  const list = h('ul', { class: 'sites' });
+  const grid = h('div', { class: 'tiles' });
   const empty = h('div', { class: 'empty' });
   const fill = () => {
-    list.textContent = '';
+    grid.textContent = '';
     const q = searchText.trim().toLowerCase();
     const items = data.sites
       .filter(s => !q || [s.name, s.street, s.zip, s.city, s.contact, s.phone, s.notes].some(v => (v || '').toLowerCase().includes(q)))
       .sort((x, y) => x.name.localeCompare(y.name, 'de'));
     for (const s of items) {
-      const mins = forSite('times', s.id).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
-      const sub = [addressLine(s) || s.city || 'Keine Adresse', mins ? fmtHours(mins) : null].filter(Boolean).join(' · ');
-      list.append(h('li', { class: 'site', onclick: () => go('site/' + s.id + '/info') },
-        h('div', { class: 'avatar' }, (s.name.replace(/^baustelle\s+/i, '')[0] || '?').toUpperCase()),
-        h('div', { class: 'txt' }, h('div', { class: 'name' }, s.name), h('div', { class: 'sub' }, sub)),
-        h('span', { class: 'chev' }, icon('chev'))));
+      grid.append(h('button', { class: 'tile', onclick: () => go('site/' + s.id) },
+        h('span', { class: 'circle' }, kindIcon(s.kind)),
+        h('span', { class: 'tname' }, s.name),
+        s.city ? h('span', { class: 'tsub' }, s.city) : null));
     }
     empty.textContent = '';
     empty.hidden = items.length > 0;
@@ -200,31 +218,33 @@ function viewList() {
   app.append(
     topbar('Baustellen', { big: true, right: h('button', { class: 'icon-btn', 'aria-label': 'Menü', onclick: openMenu }, icon('more')) }),
     h('main', {},
-      data.sites.length > 3 ? h('div', { class: 'search' }, icon('search'), search) : null,
-      list, empty),
+      data.sites.length > 6 ? h('div', { class: 'search' }, icon('search'), search) : null,
+      grid, empty),
     h('button', { class: 'fab', onclick: () => go('new') }, icon('plus'), 'Neue Baustelle'));
   fill();
 }
 
-// ====================== Eine Baustelle (Ordner mit Reitern) ======================
-const TABS = [
-  ['info', 'Infos', 'info'],
+// ====================== Eine Baustelle: Infokasten + Funktionen ======================
+const FUNCS = [
   ['zeiten', 'Arbeitszeit', 'clock'],
   ['berichte', 'Tagesbericht', 'book'],
-  ['material', 'Material', 'box'],
+  ['material', 'Materialliste', 'box'],
 ];
-function viewSite(id, tab) {
+function viewSite(id, sub) {
   const s = byId('sites', id);
-  if (!TABS.some(t => t[0] === tab)) tab = 'info';
-  const tabs = h('nav', { class: 'tabs' }, TABS.map(([key, label, ic]) =>
-    h('button', { class: key === tab ? 'on' : '', onclick: () => go('site/' + id + '/' + key, true) }, icon(ic), label)));
+  const f = FUNCS.find(x => x[0] === sub);
   const main = h('main');
-  const right = tab === 'info' ? h('button', { class: 'text-btn', onclick: () => go('site/' + id + '/edit') }, 'Bearbeiten') : null;
-  app.append(topbar(s.name, { back: true, right }), tabs, main);
-  ({ info: tabInfo, zeiten: tabTimes, berichte: tabReports, material: tabMaterial })[tab](s, main);
+  if (!f) {
+    app.append(topbar(s.name, { back: true, right: h('button', { class: 'text-btn', onclick: () => go('site/' + id + '/edit') }, 'Bearbeiten') }), main);
+    return siteHome(s, main);
+  }
+  app.append(h('header', { class: 'topbar' },
+    h('button', { class: 'icon-btn', 'aria-label': 'Zurück', onclick: back }, icon('back')),
+    h('div', { class: 'ttl' }, h('h1', {}, f[1]), h('div', { class: 'tsite' }, s.name))), main);
+  ({ zeiten: tabTimes, berichte: tabReports, material: tabMaterial })[sub](s, main);
 }
 
-function tabInfo(s, main) {
+function siteHome(s, main) {
   const rows = [];
   const addr = addressLine(s);
   if (addr) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('pin')),
@@ -240,13 +260,22 @@ function tabInfo(s, main) {
 
   const mins = forSite('times', s.id).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
   const openMat = forSite('materials', s.id).filter(m => !m.done).length;
+  const reports = forSite('reports', s.id).length;
+  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', berichte: reports + ' Bericht' + (reports === 1 ? '' : 'e'), material: openMat + ' offen' };
+
   main.append(
+    h('div', { class: 'site-head' }, h('span', { class: 'circle' }, kindIcon(s.kind)),
+      h('div', {}, h('div', { class: 'kname' }, (KINDS.find(k => k[0] === s.kind) || KINDS[0])[1]))),
     rows.length ? h('div', { class: 'box' }, rows)
-      : h('div', { class: 'empty' }, 'Noch keine Infos eingetragen.', h('br'), 'Tippe oben auf „Bearbeiten“.'),
-    h('div', { class: 'section-title' }, 'Überblick'),
-    h('div', { class: 'stats' },
-      h('div', { class: 'stat' }, h('div', { class: 'n' }, mins ? fmtHours(mins).replace(' Std.', '') : '0:00'), h('div', { class: 'l' }, 'Stunden gesamt')),
+      : h('div', { class: 'box' }, h('div', { class: 'item tap', onclick: () => go('site/' + s.id + '/edit') },
+          h('span', { class: 'ico' }, icon('edit')), h('div', { class: 'txt' }, 'Adresse und Telefon eintragen'))),
+    h('div', { class: 'stats mt' },
+      h('div', { class: 'stat' }, h('div', { class: 'n' }, fmtHours(mins).replace(' Std.', '')), h('div', { class: 'l' }, 'Stunden gesamt')),
       h('div', { class: 'stat' }, h('div', { class: 'n' }, String(openMat)), h('div', { class: 'l' }, 'Material offen'))),
+    h('div', { class: 'section-title' }, 'Funktionen'),
+    h('div', { class: 'funcs' }, FUNCS.map(([key, label, ic]) =>
+      h('button', { class: 'func', onclick: () => go('site/' + s.id + '/' + key) },
+        h('span', { class: 'fico' }, icon(ic)), h('span', { class: 'flbl' }, label), h('span', { class: 'fsub' }, subText[key])))),
     h('button', { class: 'btn danger mt', onclick: async () => {
       if (!confirm('Baustelle „' + s.name + '“ mit allen Zeiten, Berichten und Materialien wirklich löschen?')) return;
       for (const st of ['times', 'reports', 'materials']) for (const x of forSite(st, s.id)) await remove(st, x.id);
@@ -354,9 +383,18 @@ function formPage(title, form, onDelete) {
 function viewSiteForm(id) {
   const s = id ? byId('sites', id) : {};
   const inp = (name, attrs = {}) => h('input', { name, value: s[name] || '', ...attrs });
+  let kind = s.kind || 'haus';
+  const kinds = h('div', { class: 'kinds' });
+  const drawKinds = () => {
+    kinds.textContent = '';
+    for (const [key, label] of KINDS) kinds.append(h('button', { type: 'button', class: 'kopt' + (key === kind ? ' on' : ''),
+      onclick: () => { kind = key; drawKinds(); } }, h('span', { class: 'circle' }, kindIcon(key)), h('span', {}, label)));
+  };
+  drawKinds();
   const form = h('form', { class: 'form', autocomplete: 'off' },
     formCard('Baustelle', 'site',
-      field('Name der Baustelle *', inp('name', { required: true, placeholder: 'z. B. Obernbreit, Neubau Müller' }))),
+      field('Name der Baustelle *', inp('name', { required: true, placeholder: 'z. B. Obernbreit, Neubau Müller' })),
+      h('div', { class: 'field' }, h('span', {}, 'Was wird gebaut? (Symbolbild)'), kinds)),
     formCard('Adresse', 'pin',
       field('Straße und Hausnummer', inp('street', { placeholder: 'Hauptstraße 12' })),
       h('div', { class: 'row-zip' },
@@ -372,10 +410,11 @@ function viewSiteForm(id) {
     e.preventDefault();
     const obj = id ? { ...s } : { id: newId() };
     for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'notes']) obj[k] = form.elements[k].value.trim();
+    obj.kind = kind;
     if (!obj.name) return form.elements.name.focus();
     await save('sites', obj);
     toast('Gespeichert');
-    if (id) back(); else go('site/' + obj.id + '/info', true);
+    if (id) back(); else go('site/' + obj.id, true);
   });
   formPage(id ? 'Baustelle bearbeiten' : 'Neue Baustelle', form);
   if (!id) form.elements.name.focus();
@@ -530,7 +569,7 @@ function exportData() {
   toast('Sicherung gespeichert (Downloads)');
 }
 const FIELDS = {
-  sites: { name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', notes: 's' },
+  sites: { kind: 's', name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', notes: 's' },
   times: { siteId: 's', date: 's', start: 's', end: 's', pause: 'b', pauseMin: 'n', note: 's' },
   reports: { siteId: 's', date: 's', text: 's' },
   materials: { siteId: 's', name: 's', qty: 's', unit: 's', note: 's', done: 'b' },
