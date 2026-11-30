@@ -87,6 +87,7 @@ const ICONS = {
   euro: '<path d="M17 6.5A7 7 0 007 12a7 7 0 0010 5.5"/><path d="M4 10h9M4 14h9"/>',
   tool: '<path d="M14.7 6.3a4 4 0 005 5L13 18a2.1 2.1 0 01-3-3z"/><path d="M14.7 6.3L12 3.6 9.5 6l2.7 2.7"/><path d="M3 21l6-6"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/>',
   refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>',
@@ -964,7 +965,7 @@ const FIELDS = {
   reports: { siteId: 's', date: 's', text: 's' },
   materials: { siteId: 's', cat: 's', name: 's', spec: 's', qty: 's', unit: 's', note: 's', done: 'b' },
   catalog: { cat: 's', name: 's', spec: 's', unit: 's' },
-  tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', history: 'j' },
+  tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', history: 'j', icon: 'j' },
   events: { type: 's', title: 's', date: 's', time: 's', siteId: 'nn_s', note: 's' },
 };
 async function importData(file) {
@@ -991,7 +992,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '9';
+const APP_VERSION = '10';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {

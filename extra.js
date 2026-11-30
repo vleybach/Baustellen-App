@@ -20,7 +20,7 @@ function toolPlace(t) {
 function toolRow(t, onclick) {
   const pl = toolPlace(t);
   return h('div', { class: 'mat tap', onclick: onclick || (() => go('tool/' + t.id)) },
-    h('span', { class: 'tool-ico ' + pl.cls }, icon('tool')),
+    h('span', { class: 'tool-pic ' + pl.cls }, toolVisual(t)),
     h('div', { class: 'txt' }, h('div', { class: 'name' }, t.name), h('div', { class: 'qty place ' + pl.cls }, pl.text)),
     h('span', { class: 'chev' }, icon('chev')));
 }
@@ -59,14 +59,57 @@ function viewToolForm(id) {
   const t = id ? byId('tools', id) : null;
   const name = h('input', { required: true, value: t ? t.name : '', placeholder: 'z. B. Kettensäge Stihl MS 400' });
   const note = h('textarea', { rows: 3, value: t ? t.note || '' : '', placeholder: 'z. B. Seriennummer, Zubehör, Akku-Anzahl' });
+  // Bild: Foto wird nur kurz auf dem Handy verarbeitet und dann verworfen, gespeichert wird nur die Zeichnung
+  let chosen = t ? t.icon || null : null;
+  let sketches = [];
+  const preview = h('div', { class: 'pic-preview' });
+  const choices = h('div', { class: 'pic-choices' });
+  const status = h('p', { class: 'small' });
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const draw = () => {
+    preview.textContent = '';
+    preview.append(h('span', { class: 'tool-pic huge' }, toolVisual({ icon: chosen })));
+    choices.textContent = '';
+    if (sketches.length) {
+      choices.append(h('div', { class: 'section-title' }, 'Aus deinem Foto gezeichnet'));
+      choices.append(h('div', { class: 'pic-row' }, sketches.map((d, i) => {
+        const ic = { type: 'sketch', data: d };
+        return h('button', { type: 'button', class: 'pic-opt' + (same(ic, chosen) ? ' on' : ''), onclick: () => { chosen = ic; draw(); } },
+          h('span', { class: 'tool-pic' }, toolVisual({ icon: ic })), h('span', {}, ['fein', 'mittel', 'kräftig'][i]));
+      })));
+    }
+    choices.append(h('div', { class: 'section-title' }, 'Oder ein Symbol wählen'));
+    choices.append(h('div', { class: 'pic-row wrap' }, Object.entries(TOOL_ICONS).map(([k, v]) => {
+      const ic = { type: 'preset', key: k };
+      return h('button', { type: 'button', class: 'pic-opt' + (same(ic, chosen) ? ' on' : ''), onclick: () => { chosen = ic; draw(); } },
+        h('span', { class: 'tool-pic' }, toolVisual({ icon: ic })), h('span', {}, v[0]));
+    })));
+  };
+  const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
+  file.addEventListener('change', async () => {
+    const f = file.files[0]; file.value = '';
+    if (!f) return;
+    status.textContent = 'Zeichne …';
+    try {
+      sketches = await sketchFromPhoto(f);
+      chosen = { type: 'sketch', data: sketches[1] };
+      status.textContent = 'Fertig. Such dir die schönste Variante aus. Das Foto selbst wird nicht gespeichert.';
+    } catch (e) { status.textContent = 'Das Foto konnte nicht gelesen werden.'; }
+    draw();
+  });
+  draw();
   const form = h('form', { class: 'form' },
     formCard('Werkzeug', 'tool', field('Name *', name), field('Notiz', note)),
+    formCard('Bild', 'edit', preview,
+      h('button', { type: 'button', class: 'btn ghost', onclick: () => file.click() }, icon('cam'), 'Foto aufnehmen oder auswählen'),
+      status, file, choices,
+      chosen || t ? h('button', { type: 'button', class: 'text-btn', onclick: () => { chosen = null; sketches = []; status.textContent = ''; draw(); } }, 'Kein Bild') : null),
     h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
     if (!name.value.trim()) return name.focus();
     const obj = t ? { ...t } : { id: newId(), siteId: null, loan: null, history: [{ date: todayISO(), text: 'Angelegt, in der Werkstatt' }] };
-    Object.assign(obj, { name: name.value.trim(), note: note.value.trim() });
+    Object.assign(obj, { name: name.value.trim(), note: note.value.trim(), icon: chosen });
     await save('tools', obj);
     toast('Gespeichert');
     if (t) back(); else go('tool/' + obj.id, true);
@@ -90,7 +133,7 @@ function viewTool(id) {
   const pl = toolPlace(t);
   const main = h('main');
   app.append(topbar(t.name, { back: true, right: h('button', { class: 'text-btn', onclick: () => go('tool/' + id + '/edit') }, 'Bearbeiten') }), main);
-  main.append(h('div', { class: 'big-place ' + pl.cls }, h('span', { class: 'tool-ico big ' + pl.cls }, icon('tool')), h('div', {}, h('div', { class: 'l' }, 'Wo ist es?'), h('div', { class: 'n' }, pl.text))));
+  main.append(h('div', { class: 'big-place ' + pl.cls }, h('span', { class: 'tool-pic big ' + pl.cls }, toolVisual(t)), h('div', {}, h('div', { class: 'l' }, 'Wo ist es?'), h('div', { class: 'n' }, pl.text))));
   if (t.note) main.append(h('p', { class: 'small mt' }, t.note));
 
   if (t.loan) {
@@ -177,6 +220,84 @@ function viewToolPick(siteId) {
     toast(t.name + ' ist jetzt auf ' + s.name);
     render();
   }))));
+}
+
+// ====================== Werkzeug-Bilder ======================
+// Gezeichnete Symbole (48 x 48)
+const TOOL_ICONS = {
+  hammer: ['Hammer', '<path d="M14 8h16l4 4v6H14z"/><path d="M30 12h8l4-4"/><path d="M21 18h6v24h-6z"/>'],
+  bohrer: ['Bohrmaschine', '<path d="M10 12h22a4 4 0 014 4v2a4 4 0 01-4 4H10z"/><path d="M36 17h8"/><path d="M14 22l-2 18h10l2-18"/><path d="M14 30h8"/><path d="M6 14v6"/>'],
+  akkuschrauber: ['Akkuschrauber', '<path d="M8 12h22a4 4 0 014 4v2a4 4 0 01-4 4H8z"/><path d="M34 17h10"/><path d="M14 22l-1 12h9l1-12"/><rect x="10" y="34" width="16" height="7" rx="1.5"/>'],
+  handsaege: ['Handsäge', '<path d="M6 30L34 10l6 6-20 20z"/><path d="M34 10l6-4 4 4-4 6"/><path d="M10 33l2 2M14 36l2 2M17 39l2 2"/>'],
+  kreissaege: ['Kreissäge', '<circle cx="24" cy="26" r="11"/><circle cx="24" cy="26" r="2"/><path d="M14 16h20l4 6"/><path d="M28 10h10v6"/>'],
+  kettensaege: ['Kettensäge', '<rect x="6" y="18" width="16" height="14" rx="3"/><path d="M22 21h18a4 4 0 010 8H22z"/><path d="M10 18v-5h10v5"/><path d="M26 25h12" stroke-dasharray="2 2"/>'],
+  flex: ['Winkelschleifer', '<path d="M6 20h24a4 4 0 010 8H6z"/><path d="M30 18v12"/><circle cx="36" cy="24" r="8"/><path d="M14 28v6"/>'],
+  wasserwaage: ['Wasserwaage', '<rect x="4" y="18" width="40" height="12" rx="2"/><rect x="20" y="21" width="8" height="6" rx="3"/><path d="M24 22v4"/>'],
+  zollstock: ['Zollstock', '<path d="M6 34l24-24 6 6-24 24z"/><path d="M12 28l3 3M17 23l2 2M21 19l3 3M26 14l2 2"/>'],
+  leiter: ['Leiter', '<path d="M14 6l-4 36M34 6l4 36"/><path d="M13 14h22M12 22h24M11 30h26M10.5 38h27"/>'],
+  schraubzwinge: ['Zwinge', '<path d="M12 6h6v36h-6z"/><path d="M18 10h16v6H18M18 34h12"/><path d="M30 16v18"/><path d="M26 22h8"/>'],
+  nagler: ['Nagler', '<path d="M10 10h20l6 6v6H10z"/><path d="M14 22v18h8V22"/><path d="M36 16h6"/><path d="M18 40v4"/>'],
+  kompressor: ['Kompressor', '<rect x="8" y="16" width="32" height="18" rx="9"/><circle cx="14" cy="38" r="3"/><circle cx="34" cy="38" r="3"/><path d="M20 16v-6h10v6"/><circle cx="31" cy="25" r="3"/>'],
+  schubkarre: ['Schubkarre', '<path d="M6 16h28l-4 12H12z"/><circle cx="14" cy="36" r="4"/><path d="M30 28l10 8M34 16l8-4"/>'],
+  schluessel: ['Schlüssel', '<path d="M30 6a8 8 0 00-7 11L8 32a4 4 0 006 6l15-15a8 8 0 0011-7l-5 5-5-1-1-5z"/>'],
+  koffer: ['Koffer', '<rect x="6" y="16" width="36" height="24" rx="3"/><path d="M18 16v-5h12v5"/><path d="M6 26h36"/>'],
+};
+function toolVisual(t) {
+  const ic = t && t.icon;
+  if (ic && ic.type === 'sketch' && /^data:image\/png;base64,/.test(ic.data)) return h('img', { src: ic.data, alt: '' });
+  const sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  sv.setAttribute('viewBox', '0 0 48 48');
+  sv.setAttribute('class', 'kind');
+  sv.innerHTML = (ic && ic.type === 'preset' && TOOL_ICONS[ic.key] ? TOOL_ICONS[ic.key] : TOOL_ICONS.schluessel)[1];
+  return sv;
+}
+// Aus einem Foto eine Strichzeichnung machen (alles auf dem Handy, nichts wird verschickt)
+function sketchFromPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const N = 160;
+      const cv = document.createElement('canvas'); cv.width = cv.height = N;
+      const cx = cv.getContext('2d', { willReadFrequently: true });
+      const side = Math.min(img.width, img.height);
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, N, N);
+      cx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, N, N);
+      const px = cx.getImageData(0, 0, N, N).data;
+      let g = new Float32Array(N * N);
+      for (let i = 0; i < N * N; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+      const blur = a => { const b = new Float32Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0, c = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < N && yy < N) { s += a[yy * N + xx]; c++; } } b[y * N + x] = s / c; } return b; };
+      g = blur(blur(g));
+      const mag = new Float32Array(N * N);
+      for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+        const at = (dx, dy) => g[(y + dy) * N + x + dx];
+        const gx = -at(-1, -1) - 2 * at(-1, 0) - at(-1, 1) + at(1, -1) + 2 * at(1, 0) + at(1, 1);
+        const gy = -at(-1, -1) - 2 * at(0, -1) - at(1, -1) + at(-1, 1) + 2 * at(0, 1) + at(1, 1);
+        mag[y * N + x] = Math.hypot(gx, gy);
+      }
+      const sorted = Array.from(mag).sort((a, b) => a - b);
+      const make = (pct, thick) => {
+        const thr = Math.max(25, sorted[Math.floor(sorted.length * pct)]);
+        let on = new Uint8Array(N * N);
+        for (let i = 0; i < N * N; i++) on[i] = mag[i] > thr ? 1 : 0;
+        // Einzelne Punkte entfernen
+        const clean = new Uint8Array(N * N);
+        for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { if (!on[y * N + x]) continue; let n = 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) n += on[(y + dy) * N + x + dx]; if (n >= 3) clean[y * N + x] = 1; }
+        on = clean;
+        if (thick) { const d = new Uint8Array(N * N); for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) if (on[y * N + x]) { d[y * N + x] = d[y * N + x + 1] = d[(y + 1) * N + x] = 1; } on = d; }
+        const out = cx.createImageData(N, N);
+        for (let i = 0; i < N * N; i++) { const v = on[i] ? 22 : 255; out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = v; out.data[i * 4 + 3] = 255; }
+        cx.putImageData(out, 0, 0);
+        return cv.toDataURL('image/png');
+      };
+      resolve([make(0.90, false), make(0.85, true), make(0.78, true)]);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Bild')); };
+    img.src = url;
+  });
 }
 
 // Ein Werkzeug ist immer an genau einem Ort: Werkstatt, eine Baustelle oder verliehen.
