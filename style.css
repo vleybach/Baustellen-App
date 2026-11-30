@@ -223,3 +223,56 @@ svg.kind { width: 60%; height: 60%; fill: none; stroke: #111; stroke-width: 2.2;
 .crumb { background: #111; color: #fff; border-radius: 999px; padding: 6px 12px; font-size: .85rem; }
 .pname { font-weight: 700; font-size: 1.05rem; margin-bottom: 4px; }
 .result { color: var(--text); }
+
+/* Leiste unten */
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: flex; background: var(--bg); border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom); }
+.bottom-nav button { flex: 1; background: none; border: 0; padding: 9px 4px 8px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  font-size: .75rem; color: var(--muted); }
+.bottom-nav button.on { color: #111; font-weight: 700; }
+.bottom-nav button.on svg.i { stroke-width: 2.4; }
+body.has-nav main { padding-bottom: 170px; }
+body.has-nav .fab { bottom: calc(76px + env(safe-area-inset-bottom)); }
+body.has-nav .toast { bottom: 160px; }
+
+/* Werkstatt */
+.seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--surface); border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.seg button { border: 0; background: none; padding: 10px; border-radius: 9px; font-weight: 600; color: var(--muted); }
+.seg button.on { background: #111; color: #fff; }
+.mat.tap { cursor: pointer; }
+.tool-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--surface); color: #111; }
+.tool-ico.p-lent { background: #fde8d0; color: #b45309; }
+.tool-ico.p-site { background: #111; color: #fff; }
+.tool-ico.big { width: 56px; height: 56px; border-radius: 16px; }
+.place.p-lent { color: #b45309; font-weight: 600; }
+.big-place { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 18px; border: 1px solid var(--border); }
+.big-place .l { font-size: .8rem; color: var(--muted); }
+.big-place .n { font-size: 1.15rem; font-weight: 700; }
+.big-place.p-lent { background: #fff7ed; border-color: #fcd9b0; }
+
+/* Kalender */
+.cal-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-month { font-weight: 700; font-size: 1.1rem; text-transform: capitalize; }
+.icon-btn.flip svg { transform: scaleX(-1); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal-head { text-align: center; font-size: .72rem; color: var(--muted); padding: 4px 0; font-weight: 600; }
+.cal-day { border: 1px solid transparent; background: none; border-radius: 10px; min-height: 62px; padding: 4px 1px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.cal-day .dn { font-size: .9rem; font-weight: 600; }
+.cal-day.other { opacity: .35; }
+.cal-day.today .dn { background: #111; color: #fff; border-radius: 999px; padding: 0 7px; }
+.cal-day.sel { border-color: #111; background: var(--surface); }
+.wx { display: flex; flex-direction: column; align-items: center; min-height: 28px; }
+.wx .t { font-size: .66rem; color: var(--muted); line-height: 1; }
+svg.wxi { width: 20px; height: 20px; fill: none; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.dots { display: flex; gap: 2px; min-height: 6px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: #111; display: block; }
+.dot.deadline, .ev-bar.deadline { background: var(--danger); }
+.dot.lieferung, .ev-bar.lieferung { background: #e09a00; }
+.ev-bar { width: 4px; align-self: stretch; border-radius: 4px; background: #111; flex: none; }
+.chip.ev.deadline.on { background: var(--danger); border-color: var(--danger); }
+.chip.ev.lieferung.on { background: #e09a00; border-color: #e09a00; }
+.wx-day { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; color: var(--muted); }
+.wx-day svg.wxi { width: 32px; height: 32px; }
+.wx-setup { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 12px 14px; border: 1px dashed #bbb; border-radius: 12px; background: none; text-align: left; }
+.wx-src { margin: 8px 4px 0; font-size: .75rem; }
+a.btn { text-decoration: none; }

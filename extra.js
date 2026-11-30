@@ -1,0 +1,413 @@
+'use strict';
+// Werkstatt (Werkzeuge) und Kalender (mit Wetter).
+
+// ====================== Leiste unten ======================
+function navBar(active) {
+  document.body.classList.add('has-nav');
+  app.append(h('nav', { class: 'bottom-nav' },
+    [['', 'Baustellen', 'site'], ['werkstatt', 'Werkstatt', 'tool'], ['kalender', 'Kalender', 'cal']].map(([path, label, ic]) =>
+      h('button', { class: active === path ? 'on' : '', onclick: () => { if (active !== path) go(path, true); } }, icon(ic), h('span', {}, label)))));
+}
+
+// ====================== Werkstatt ======================
+let toolSearch = '';
+function toolPlace(t) {
+  if (t.loan) return { cls: 'p-lent', text: 'Verliehen an ' + t.loan.name };
+  const s = t.siteId && byId('sites', t.siteId);
+  if (s) return { cls: 'p-site', text: 'Auf Baustelle ' + s.name };
+  return { cls: 'p-home', text: 'In der Werkstatt' };
+}
+function toolRow(t, onclick) {
+  const pl = toolPlace(t);
+  return h('div', { class: 'mat tap', onclick: onclick || (() => go('tool/' + t.id)) },
+    h('span', { class: 'tool-ico ' + pl.cls }, icon('tool')),
+    h('div', { class: 'txt' }, h('div', { class: 'name' }, t.name), h('div', { class: 'qty place ' + pl.cls }, pl.text)),
+    h('span', { class: 'chev' }, icon('chev')));
+}
+
+function viewWerkstatt(tab) {
+  const lentOnly = tab === 'verliehen';
+  const list = h('div', { class: 'box' });
+  const empty = h('div', { class: 'empty' });
+  const fill = () => {
+    const q = toolSearch.trim().toLowerCase();
+    const tools = data.tools
+      .filter(t => !lentOnly || t.loan)
+      .filter(t => !q || [t.name, t.note, t.loan && t.loan.name].some(v => (v || '').toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    list.textContent = '';
+    tools.forEach(t => list.append(toolRow(t)));
+    list.hidden = !tools.length;
+    empty.hidden = !!tools.length;
+    empty.textContent = q ? 'Nichts gefunden.' : lentOnly ? 'Gerade ist nichts verliehen.' : 'Noch keine Werkzeuge.\nTippe unten auf „Werkzeug“.';
+  };
+  const lentCount = data.tools.filter(t => t.loan).length;
+  app.append(topbar('Werkstatt', { big: true }),
+    h('main', {},
+      h('div', { class: 'seg' },
+        h('button', { class: lentOnly ? '' : 'on', onclick: () => go('werkstatt', true) }, 'Alle (' + data.tools.length + ')'),
+        h('button', { class: lentOnly ? 'on' : '', onclick: () => go('werkstatt/verliehen', true) }, 'Verliehen (' + lentCount + ')')),
+      h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: 'Werkzeug suchen', value: toolSearch,
+        oninput: e => { toolSearch = e.target.value; fill(); } })),
+      list, empty),
+    h('button', { class: 'fab', onclick: () => go('tool/new') }, icon('plus'), 'Werkzeug'));
+  navBar('werkstatt');
+  fill();
+}
+
+function viewToolForm(id) {
+  const t = id ? byId('tools', id) : null;
+  const name = h('input', { required: true, value: t ? t.name : '', placeholder: 'z. B. Kettensäge Stihl MS 400' });
+  const note = h('textarea', { rows: 3, value: t ? t.note || '' : '', placeholder: 'z. B. Seriennummer, Zubehör, Akku-Anzahl' });
+  const form = h('form', { class: 'form' },
+    formCard('Werkzeug', 'tool', field('Name *', name), field('Notiz', note)),
+    h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!name.value.trim()) return name.focus();
+    const obj = t ? { ...t } : { id: newId(), siteId: null, loan: null, history: [{ date: todayISO(), text: 'Angelegt, in der Werkstatt' }] };
+    Object.assign(obj, { name: name.value.trim(), note: note.value.trim() });
+    await save('tools', obj);
+    toast('Gespeichert');
+    if (t) back(); else go('tool/' + obj.id, true);
+  });
+  formPage(t ? 'Werkzeug bearbeiten' : 'Neues Werkzeug', form, t ? async () => {
+    if (!confirm('„' + t.name + '“ wirklich löschen?')) return;
+    await remove('tools', t.id); toast('Gelöscht'); history.go(-2);
+  } : null);
+  if (!t) name.focus();
+}
+
+async function moveTool(t, siteId, text) {
+  const c = { ...t, siteId, history: [...(t.history || []), { date: todayISO(), text }] };
+  await save('tools', c);
+  return c;
+}
+
+function viewTool(id) {
+  const t = byId('tools', id);
+  if (!t) return go('werkstatt', true);
+  const pl = toolPlace(t);
+  const main = h('main');
+  app.append(topbar(t.name, { back: true, right: h('button', { class: 'text-btn', onclick: () => go('tool/' + id + '/edit') }, 'Bearbeiten') }), main);
+  main.append(h('div', { class: 'big-place ' + pl.cls }, h('span', { class: 'tool-ico big ' + pl.cls }, icon('tool')), h('div', {}, h('div', { class: 'l' }, 'Wo ist es?'), h('div', { class: 'n' }, pl.text))));
+  if (t.note) main.append(h('p', { class: 'small mt' }, t.note));
+
+  if (t.loan) {
+    const L = t.loan;
+    const rows = [h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('user')),
+      h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Verliehen an'), h('div', { class: 'val' }, L.name)),
+      h('div', { class: 'lbl' }, 'seit ' + fmtDate(L.since)))];
+    if (L.phone) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('phone')),
+      h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Telefon'), h('div', { class: 'val' }, L.phone)),
+      h('a', { class: 'pill', href: 'tel:' + L.phone.replace(/[^\d+]/g, '') }, icon('phone'), 'Anrufen')));
+    if (L.address) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('pin')),
+      h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Adresse'), h('div', { class: 'val' }, L.address)),
+      h('a', { class: 'pill', href: 'geo:0,0?q=' + encodeURIComponent(L.address), target: '_blank', rel: 'noopener noreferrer' }, 'Karte')));
+    main.append(h('div', { class: 'section-title' }, 'Verleih'), h('div', { class: 'box' }, rows),
+      h('button', { class: 'btn mt', onclick: async () => {
+        if (!confirm('Hast du „' + t.name + '“ von ' + L.name + ' zurückbekommen?')) return;
+        const c = { ...t, loan: null, siteId: null, history: [...(t.history || []), { date: todayISO(), text: 'Zurück von ' + L.name + ', in der Werkstatt' }] };
+        await save('tools', c); toast('Zurück in der Werkstatt'); render();
+      } }, icon('check'), 'Zurückbekommen'));
+  } else {
+    main.append(h('button', { class: 'btn mt', onclick: () => go('tool/' + id + '/lend') }, icon('user'), 'Verleihen'));
+    main.append(h('div', { class: 'section-title' }, 'Wohin bringen?'));
+    const opts = [[null, 'Werkstatt'], ...data.sites.slice().sort((a, b) => a.name.localeCompare(b.name, 'de')).map(s => [s.id, s.name])];
+    main.append(h('div', { class: 'chips' }, opts.map(([sid, label]) =>
+      h('button', { class: 'chip' + ((t.siteId || null) === sid ? ' on' : ''), onclick: async () => {
+        if ((t.siteId || null) === sid) return;
+        await moveTool(t, sid, sid ? 'Auf Baustelle ' + label + ' gebracht' : 'Zurück in die Werkstatt');
+        toast(sid ? 'Auf Baustelle ' + label : 'In der Werkstatt'); render();
+      } }, label))));
+  }
+  if ((t.history || []).length) {
+    main.append(h('div', { class: 'section-title' }, 'Verlauf'),
+      h('div', { class: 'box' }, t.history.slice().reverse().map(x => h('div', { class: 'entry' },
+        h('div', { class: 'txt' }, h('div', { class: 'det' }, fmtDate(x.date)), h('div', {}, x.text))))));
+  }
+}
+
+function viewLend(id) {
+  const t = byId('tools', id);
+  if (!t) return go('werkstatt', true);
+  const name = h('input', { required: true, placeholder: 'z. B. Max Müller' });
+  const phone = h('input', { type: 'tel', inputmode: 'tel', placeholder: 'optional' });
+  const addr = h('input', { placeholder: 'optional' });
+  const date = h('input', { type: 'date', value: todayISO() });
+  const form = h('form', { class: 'form' },
+    formCard('An wen?', 'user', field('Name *', name), field('Telefon', phone), field('Adresse', addr), field('Verliehen am', date)),
+    h('button', { class: 'btn', type: 'submit' }, icon('check'), 'Verleihen'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!name.value.trim()) return name.focus();
+    const loan = { name: name.value.trim(), phone: phone.value.trim(), address: addr.value.trim(), since: date.value || todayISO() };
+    await save('tools', { ...t, loan, history: [...(t.history || []), { date: loan.since, text: 'Verliehen an ' + loan.name }] });
+    toast('Verliehen an ' + loan.name);
+    back();
+  });
+  formPage('„' + t.name + '“ verleihen', form);
+  name.focus();
+}
+
+// Werkzeug auf einer Baustelle (Funktions-Knopf)
+function tabTools(s, main) {
+  const here = data.tools.filter(t => t.siteId === s.id && !t.loan).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  main.append(h('div', { class: 'section-title' }, 'Auf dieser Baustelle (' + here.length + ')'));
+  main.append(here.length ? h('div', { class: 'box' }, here.map(t => toolRow(t))) : h('p', { class: 'small' }, 'Noch kein Werkzeug hier.'));
+  if (here.length) main.append(h('button', { class: 'btn ghost mt', onclick: async () => {
+    if (!confirm('Alle ' + here.length + ' Werkzeuge zurück in die Werkstatt?')) return;
+    for (const t of here) await moveTool(t, null, 'Zurück in die Werkstatt');
+    render();
+  } }, 'Alles zurück in die Werkstatt'));
+  app.append(h('button', { class: 'fab', onclick: () => go('site/' + s.id + '/toolpick') }, icon('plus'), 'Werkzeug'));
+}
+function viewToolPick(siteId) {
+  const s = byId('sites', siteId);
+  const main = subPage('Werkzeug mitnehmen', s.name);
+  const avail = data.tools.filter(t => t.siteId !== siteId && !t.loan).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  if (!avail.length) {
+    main.append(h('div', { class: 'empty' }, data.tools.length ? 'Alles Werkzeug ist schon hier oder verliehen.' : 'Noch keine Werkzeuge angelegt.'),
+      h('button', { class: 'btn', onclick: () => go('tool/new') }, icon('plus'), 'Neues Werkzeug anlegen'));
+    return;
+  }
+  main.append(h('p', { class: 'small' }, 'Tippe an, was du auf „' + s.name + '“ mitnimmst.'));
+  main.append(h('div', { class: 'box' }, avail.map(t => toolRow(t, async () => {
+    await moveTool(t, siteId, 'Auf Baustelle ' + s.name + ' gebracht');
+    toast(t.name + ' ist jetzt auf ' + s.name);
+    render();
+  }))));
+}
+
+// ====================== Kalender ======================
+const EV_TYPES = [['termin', 'Termin'], ['deadline', 'Deadline'], ['lieferung', 'Lieferung']];
+let calMonth = todayISO().slice(0, 7);
+let calDay = todayISO();
+const isoOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+
+function viewKalender() {
+  const [y, m] = calMonth.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+  const weather = weatherData();
+  const grid = h('div', { class: 'cal-grid' }, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(d => h('div', { class: 'cal-head' }, d)));
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const iso = isoOf(d);
+    if (i >= 35 && d.getMonth() !== m - 1) break;
+    const evs = data.events.filter(e => e.date === iso);
+    const w = weather && weather[iso];
+    grid.append(h('button', { class: 'cal-day' + (d.getMonth() !== m - 1 ? ' other' : '') + (iso === todayISO() ? ' today' : '') + (iso === calDay ? ' sel' : ''),
+      onclick: () => { calDay = iso; render(); } },
+      h('span', { class: 'dn' }, String(d.getDate())),
+      w ? h('span', { class: 'wx' }, wxIcon(w.code), h('span', { class: 't' }, Math.round(w.max) + '°')) : h('span', { class: 'wx' }),
+      h('span', { class: 'dots' }, evs.slice(0, 3).map(e => h('i', { class: 'dot ' + e.type })))));
+  }
+  const monthName = first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+  const shift = n => { const d = new Date(y, m - 1 + n, 1); calMonth = isoOf(d).slice(0, 7); render(); };
+
+  const dayEvents = data.events.filter(e => e.date === calDay).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+  const upcoming = data.events.filter(e => e.date >= todayISO()).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 10);
+  const w = weather && weather[calDay];
+
+  const main = h('main', {},
+    h('div', { class: 'cal-top' },
+      h('button', { class: 'icon-btn', 'aria-label': 'Voriger Monat', onclick: () => shift(-1) }, icon('back')),
+      h('div', { class: 'cal-month' }, monthName),
+      h('button', { class: 'icon-btn flip', 'aria-label': 'Nächster Monat', onclick: () => shift(1) }, icon('back'))),
+    grid,
+    weatherNote(),
+    h('div', { class: 'section-title' }, fmtDate(calDay, true)),
+    w ? h('div', { class: 'wx-day' }, wxIcon(w.code), h('span', {}, wxText(w.code) + ' · ' + Math.round(w.min) + '° bis ' + Math.round(w.max) + '°' + (w.rain ? ' · ' + w.rain + ' % Regen' : ''))) : null,
+    dayEvents.length ? h('div', { class: 'box' }, dayEvents.map(eventRow)) : h('p', { class: 'small' }, 'Keine Termine an diesem Tag.'),
+    h('div', { class: 'section-title' }, 'Als Nächstes'),
+    upcoming.length ? h('div', { class: 'box' }, upcoming.map(e => eventRow(e, true))) : h('p', { class: 'small' }, 'Keine anstehenden Termine.'),
+    data.events.length ? h('button', { class: 'btn ghost mt', onclick: exportIcs }, icon('cal'), 'Alle Termine für Google Kalender exportieren') : null);
+  app.append(topbar('Kalender', { big: true, right: h('button', { class: 'icon-btn', 'aria-label': 'Wetter-Einstellungen', onclick: openWeatherSettings }, wxIcon(1)) }), main,
+    h('button', { class: 'fab', onclick: () => go('event/new/' + calDay) }, icon('plus'), 'Termin'));
+  navBar('kalender');
+  loadWeather().then(changed => { if (changed && location.hash.startsWith('#kalender')) render(); });
+}
+
+function eventRow(e, withDate) {
+  const s = e.siteId && byId('sites', e.siteId);
+  const type = (EV_TYPES.find(t => t[0] === e.type) || EV_TYPES[0])[1];
+  return h('div', { class: 'entry', onclick: () => go('event/' + e.id) },
+    h('span', { class: 'ev-bar ' + e.type }),
+    h('div', { class: 'txt' },
+      h('div', { class: 'date' }, e.title),
+      h('div', { class: 'det' }, [withDate ? fmtDate(e.date) : null, e.time ? e.time + ' Uhr' : null, type, s ? s.name : null].filter(Boolean).join(' · ')),
+      e.note ? h('div', { class: 'det' }, e.note) : null));
+}
+
+function viewEventForm(id, presetDate) {
+  const e = id ? byId('events', id) : null;
+  if (id && !e) return go('kalender', true);
+  let type = e ? e.type : 'termin';
+  const title = h('input', { required: true, value: e ? e.title : '', placeholder: 'z. B. Lieferung KVH, Abnahme, Angebot abgeben' });
+  const date = h('input', { type: 'date', required: true, value: e ? e.date : (presetDate || todayISO()) });
+  const time = h('input', { type: 'time', value: e ? e.time || '' : '' });
+  const site = h('select', {}, h('option', { value: '' }, '– keine –'), data.sites.map(s => h('option', { value: s.id }, s.name)));
+  site.value = e ? e.siteId || '' : '';
+  const note = h('textarea', { rows: 3, value: e ? e.note || '' : '', placeholder: 'optional' });
+  const chips = h('div', { class: 'chips' });
+  const drawChips = () => { chips.textContent = ''; EV_TYPES.forEach(([k, l]) => chips.append(h('button', { type: 'button', class: 'chip ev ' + k + (type === k ? ' on' : ''), onclick: () => { type = k; drawChips(); } }, l))); };
+  drawChips();
+  const form = h('form', { class: 'form' },
+    formCard('Termin', 'cal', h('div', { class: 'field' }, h('span', {}, 'Art'), chips), field('Was? *', title),
+      h('div', { class: 'row2' }, field('Datum', date), field('Uhrzeit (optional)', time)),
+      field('Baustelle', site), field('Notiz', note)),
+    h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'),
+    e ? h('a', { class: 'btn ghost mt', href: googleLink(e), target: '_blank', rel: 'noopener noreferrer' }, icon('cal'), 'In Google Kalender eintragen') : null);
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!title.value.trim() || !date.value) { toast('Bitte Titel und Datum eintragen'); return; }
+    const obj = e ? { ...e } : { id: newId() };
+    Object.assign(obj, { type, title: title.value.trim(), date: date.value, time: time.value, siteId: site.value || null, note: note.value.trim() });
+    await save('events', obj);
+    calDay = obj.date; calMonth = obj.date.slice(0, 7);
+    toast('Termin gespeichert');
+    back();
+  });
+  formPage(e ? 'Termin ändern' : 'Neuer Termin', form, e ? async () => {
+    if (!confirm('Termin „' + e.title + '“ löschen?')) return;
+    await remove('events', e.id); toast('Gelöscht'); back();
+  } : null);
+  if (!e) title.focus();
+}
+
+// ---------- Google Kalender ----------
+// Kein Konto-Zugriff: Ein Link öffnet Google Kalender mit dem fertig ausgefüllten Termin,
+// oder alle Termine werden als .ics-Datei gespeichert, die Google Kalender einlesen kann.
+function evTimes(e) {
+  const d = e.date.replace(/-/g, '');
+  if (!e.time) { const n = new Date(e.date + 'T12:00'); n.setDate(n.getDate() + 1); return [d, isoOf(n).replace(/-/g, ''), true]; }
+  const [hh, mm] = e.time.split(':').map(Number);
+  const endH = Math.min(23, hh + 1);
+  return [d + 'T' + pad(hh) + pad(mm) + '00', d + 'T' + pad(endH) + pad(mm) + '00', false];
+}
+function evDesc(e) {
+  const s = e.siteId && byId('sites', e.siteId);
+  return [s ? 'Baustelle: ' + s.name + (addressLine(s) ? ', ' + addressLine(s) : '') : '', e.note || ''].filter(Boolean).join('\n');
+}
+function googleLink(e) {
+  const [a, b] = evTimes(e);
+  const s = e.siteId && byId('sites', e.siteId);
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: e.title, dates: a + '/' + b, details: evDesc(e), ctz: 'Europe/Berlin' });
+  if (s && addressLine(s)) q.set('location', addressLine(s));
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+function exportIcs() {
+  const esc = t => String(t || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, m => '\\' + m);
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Baustelle//DE', 'CALSCALE:GREGORIAN'];
+  for (const e of data.events) {
+    const [a, b, allDay] = evTimes(e);
+    const s = e.siteId && byId('sites', e.siteId);
+    lines.push('BEGIN:VEVENT', 'UID:' + e.id + '@baustelle', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z',
+      allDay ? 'DTSTART;VALUE=DATE:' + a : 'DTSTART;TZID=Europe/Berlin:' + a,
+      allDay ? 'DTEND;VALUE=DATE:' + b : 'DTEND;TZID=Europe/Berlin:' + b,
+      'SUMMARY:' + esc(e.title), 'DESCRIPTION:' + esc(evDesc(e)));
+    if (s && addressLine(s)) lines.push('LOCATION:' + esc(addressLine(s)));
+    lines.push('END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: 'baustelle-termine.ics' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('Datei gespeichert. Öffne sie, um sie in Google Kalender zu übernehmen.');
+}
+
+// ---------- Wetter (Open-Meteo, ohne Konto) ----------
+// Gesendet wird nur der Ortsname bzw. dessen Koordinaten, sonst nichts.
+const WX_KEY = 'wetter';
+function wxSettings() {
+  try { return JSON.parse(localStorage.getItem(WX_KEY + ':ort')) || null; } catch (e) { return null; }
+}
+function weatherData() {
+  try { const c = JSON.parse(localStorage.getItem(WX_KEY + ':daten')); return c ? c.days : null; } catch (e) { return null; }
+}
+async function loadWeather(force) {
+  const st = wxSettings();
+  if (!st || st.off || !st.lat) return false;
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem(WX_KEY + ':daten')); } catch (e) { /* leer */ }
+  if (!force && c && c.place === st.name && Date.now() - c.time < 3 * 3600e3) return false;
+  try {
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + st.lat.toFixed(2) + '&longitude=' + st.lon.toFixed(2) +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FBerlin&forecast_days=16';
+    const r = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit' });
+    const j = await r.json();
+    const days = {};
+    j.daily.time.forEach((d, i) => { days[d] = { code: j.daily.weather_code[i], max: j.daily.temperature_2m_max[i], min: j.daily.temperature_2m_min[i], rain: j.daily.precipitation_probability_max ? j.daily.precipitation_probability_max[i] : null }; });
+    localStorage.setItem(WX_KEY + ':daten', JSON.stringify({ place: st.name, time: Date.now(), days }));
+    return true;
+  } catch (e) { return false; }
+}
+function weatherNote() {
+  const st = wxSettings();
+  if (!st) return h('button', { class: 'wx-setup', onclick: openWeatherSettings }, wxIcon(2), h('span', {}, 'Wetter im Kalender anzeigen? Ort festlegen'));
+  if (st.off) return null;
+  return h('p', { class: 'small wx-src' }, 'Wetter für ' + st.name + ' (Open-Meteo)');
+}
+function openWeatherSettings() {
+  const st = wxSettings() || {};
+  const firstCity = (data.sites.find(s => s.city) || {}).city || '';
+  const place = h('input', { value: st.name || firstCity, placeholder: 'z. B. Kitzingen' });
+  const msg = h('p', { class: 'small' });
+  const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
+    h('div', { class: 'sheet-inner' },
+      h('h3', {}, 'Wetter im Kalender'),
+      h('p', { class: 'small' }, 'Für das Wetter fragt die App beim kostenlosen Wetterdienst Open-Meteo nach. Dabei wird nur der Ort übermittelt, keine Baustellen, Namen oder andere Daten.'),
+      field('Ort', place), msg,
+      h('button', { class: 'btn', onclick: async () => {
+        const q = place.value.trim();
+        if (!q) return place.focus();
+        msg.textContent = 'Suche Ort …';
+        try {
+          const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&countryCode=DE&name=' + encodeURIComponent(q), { referrerPolicy: 'no-referrer', credentials: 'omit' });
+          const j = await r.json();
+          const g = j.results && j.results[0];
+          if (!g) { msg.textContent = 'Ort nicht gefunden.'; return; }
+          localStorage.setItem(WX_KEY + ':ort', JSON.stringify({ name: g.name, lat: g.latitude, lon: g.longitude }));
+          await loadWeather(true);
+          sheet.remove(); toast('Wetter für ' + g.name); render();
+        } catch (e) { msg.textContent = 'Keine Verbindung. Bitte später nochmal versuchen.'; }
+      } }, 'Speichern'),
+      h('button', { class: 'btn ghost', onclick: () => {
+        localStorage.setItem(WX_KEY + ':ort', JSON.stringify({ off: true }));
+        localStorage.removeItem(WX_KEY + ':daten');
+        sheet.remove(); render();
+      } }, 'Kein Wetter anzeigen'),
+      h('button', { class: 'btn ghost', onclick: () => sheet.remove() }, 'Schließen')));
+  document.body.append(sheet);
+}
+// Wettercodes (WMO) in Symbol und Text
+function wxKind(code) {
+  if (code <= 1) return 'sun';
+  if (code === 2) return 'part';
+  if (code === 3) return 'cloud';
+  if (code === 45 || code === 48) return 'fog';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  if (code >= 95) return 'storm';
+  return 'rain';
+}
+function wxText(code) {
+  return { sun: 'Sonnig', part: 'Teils bewölkt', cloud: 'Bewölkt', fog: 'Nebel', snow: 'Schnee', storm: 'Gewitter', rain: 'Regen' }[wxKind(code)];
+}
+const WX_SVG = {
+  sun: '<circle cx="12" cy="12" r="4.5" fill="#f2b01e" stroke="#e09a00"/><path stroke="#e09a00" d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
+  part: '<circle cx="9" cy="9" r="3.5" fill="#f2b01e" stroke="#e09a00"/><path stroke="#e09a00" d="M9 2.5v1.5M2.5 9H4M4.4 4.4l1 1M13.6 4.4l-1 1"/><path d="M8 20h9a4 4 0 000-8 5 5 0 00-9.6 1.5A3.3 3.3 0 008 20z" fill="#fff" stroke="#6e6e6e"/>',
+  cloud: '<path d="M7 19h10a4.5 4.5 0 000-9 6 6 0 00-11.4 2A3.5 3.5 0 007 19z" fill="#e6e6e6" stroke="#6e6e6e"/>',
+  fog: '<path d="M7 14h10a4 4 0 000-8 5.5 5.5 0 00-10.5 1.8A3 3 0 007 14z" fill="#e6e6e6" stroke="#6e6e6e"/><path stroke="#6e6e6e" d="M4 17h16M6 20h12"/>',
+  rain: '<path d="M7 15h10a4 4 0 000-8 5.5 5.5 0 00-10.5 1.8A3 3 0 007 15z" fill="#e6e6e6" stroke="#6e6e6e"/><path stroke="#2f6fde" d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
+  snow: '<path d="M7 15h10a4 4 0 000-8 5.5 5.5 0 00-10.5 1.8A3 3 0 007 15z" fill="#e6e6e6" stroke="#6e6e6e"/><path stroke="#6aa4e8" d="M8 18v3M6.5 19.5h3M15 18v3M13.5 19.5h3"/>',
+  storm: '<path d="M7 14h10a4 4 0 000-8 5.5 5.5 0 00-10.5 1.8A3 3 0 007 14z" fill="#bdbdbd" stroke="#555"/><path d="M12 14l-2 4h3l-2 4" stroke="#e09a00" fill="none"/>',
+};
+function wxIcon(code) {
+  const sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  sv.setAttribute('viewBox', '0 0 24 24');
+  sv.setAttribute('class', 'wxi');
+  sv.innerHTML = WX_SVG[wxKind(code)];
+  return sv;
+}

@@ -4,13 +4,13 @@
 
 // ====================== Datenbank ======================
 const DB_NAME = 'baustellen';
-const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog'];
+const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog', 'tools', 'events'];
 let db;
-const data = { sites: [], times: [], reports: [], materials: [], payments: [], catalog: [] };
+const data = { sites: [], times: [], reports: [], materials: [], payments: [], catalog: [], tools: [], events: [] };
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 4);
+    const req = indexedDB.open(DB_NAME, 5);
     req.onupgradeneeded = () => {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' });
     };
@@ -85,6 +85,8 @@ const ICONS = {
   site: '<path d="M3 21h18M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/>',
   save: '<path d="M5 12l5 5 9-10"/>',
   euro: '<path d="M17 6.5A7 7 0 007 12a7 7 0 0010 5.5"/><path d="M4 10h9M4 14h9"/>',
+  tool: '<path d="M14.7 6.3a4 4 0 005 5L13 18a2.1 2.1 0 01-3-3z"/><path d="M14.7 6.3L12 3.6 9.5 6l2.7 2.7"/><path d="M3 21l6-6"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/>',
   refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>',
@@ -184,8 +186,15 @@ function render() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   window.scrollTo(0, 0);
   app.textContent = '';
+  document.body.classList.remove('has-nav');
   const [a, b, c, d] = parts;
   if (!a) return viewList();
+  if (a === 'werkstatt') return viewWerkstatt(b);
+  if (a === 'kalender') return viewKalender();
+  if (a === 'tool' && b === 'new') return viewToolForm(null);
+  if (a === 'tool' && b) return c === 'edit' ? viewToolForm(b) : c === 'lend' ? viewLend(b) : viewTool(b);
+  if (a === 'event' && b === 'new') return viewEventForm(null, c);
+  if (a === 'event' && b) return viewEventForm(b);
   if (a === 'new') return viewSiteForm(null);
   if (a === 'site' && byId('sites', b)) {
     if (c === 'edit') return viewSiteForm(b);
@@ -195,6 +204,7 @@ function render() {
     if (c === 'material' && d === 'new') return viewMatAdd(b);
     if (c === 'material' && d === 'custom') return viewCustomForm(b);
     if (c === 'material' && d) return viewMaterialForm(b, d);
+    if (c === 'toolpick') return viewToolPick(b);
     if (c === 'cat' && !d) return viewCatalogRoot(b);
     if (c === 'cat' && d === 'eigene') return parts[4] ? viewCustomQty(b, parts[4]) : viewCustomList(b);
     if (c === 'cat' && d) return viewCatalogStep(b, d, parts[4] || '');
@@ -255,6 +265,7 @@ function viewList() {
       data.sites.length > 6 ? h('div', { class: 'search' }, icon('search'), search) : null,
       grid, empty),
     h('button', { class: 'fab', onclick: () => go('new') }, icon('plus'), 'Neue Baustelle'));
+  navBar('');
   fill();
 }
 
@@ -263,6 +274,7 @@ const FUNCS = [
   ['zeiten', 'Arbeitszeit', 'clock'],
   ['kosten', 'Kosten', 'euro'],
   ['material', 'Materialliste', 'box'],
+  ['werkzeug', 'Werkzeug', 'tool'],
 ];
 function viewSite(id, sub) {
   const s = byId('sites', id);
@@ -276,7 +288,7 @@ function viewSite(id, sub) {
   app.append(h('header', { class: 'topbar' },
     h('button', { class: 'icon-btn', 'aria-label': 'Zurück', onclick: back }, icon('back')),
     h('div', { class: 'ttl' }, h('h1', {}, f[1]), h('div', { class: 'tsite' }, s.name))), main);
-  ({ zeiten: tabTimes, kosten: tabCosts, material: tabMaterial })[sub](s, main);
+  ({ zeiten: tabTimes, kosten: tabCosts, material: tabMaterial, werkzeug: tabTools })[sub](s, main);
 }
 
 function siteHome(s, main) {
@@ -296,7 +308,7 @@ function siteHome(s, main) {
   const mins = forSite('times', s.id).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
   const openMat = forSite('materials', s.id).filter(m => !m.done).length;
   const money = siteMoney(s.id);
-  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', kosten: s.rate != null ? fmtMoney(money.open) + ' offen' : 'Stundensatz fehlt', material: openMat + ' offen' };
+  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', kosten: s.rate != null ? fmtMoney(money.open) + ' offen' : 'Stundensatz fehlt', material: openMat + ' offen', werkzeug: data.tools.filter(t => t.siteId === s.id && !t.loan).length + ' hier' };
 
   main.append(
     h('div', { class: 'site-head' }, h('span', { class: 'circle' }, kindIcon(s.kind)),
@@ -314,6 +326,8 @@ function siteHome(s, main) {
     h('button', { class: 'btn danger mt', onclick: async () => {
       if (!confirm('Baustelle „' + s.name + '“ mit allen Arbeitszeiten, Zahlungen und Materialien wirklich löschen?')) return;
       for (const st of ['times', 'reports', 'materials', 'payments']) for (const x of forSite(st, s.id)) await remove(st, x.id);
+      for (const t of data.tools.filter(t => t.siteId === s.id)) await save('tools', { ...t, siteId: null });
+      for (const ev of data.events.filter(ev => ev.siteId === s.id)) await save('events', { ...ev, siteId: null });
       await remove('sites', s.id);
       toast('Baustelle gelöscht');
       go('', true);
@@ -918,7 +932,7 @@ function viewMaterialForm(siteId, id) {
 // ====================== Menü: Datensicherung ======================
 async function openMenu() {
   const fileInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
-  let info = data.sites.length + ' Baustelle(n), ' + data.times.length + ' Arbeitszeit(en), ' + data.payments.length + ' Zahlung(en) auf diesem Handy.';
+  let info = data.sites.length + ' Baustelle(n), ' + data.times.length + ' Arbeitszeit(en), ' + data.payments.length + ' Zahlung(en), ' + data.tools.length + ' Werkzeug(e), ' + data.events.length + ' Termin(e) auf diesem Handy.';
   const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
     h('div', { class: 'sheet-inner' },
       h('h3', {}, 'Datensicherung'),
@@ -950,6 +964,8 @@ const FIELDS = {
   reports: { siteId: 's', date: 's', text: 's' },
   materials: { siteId: 's', cat: 's', name: 's', spec: 's', qty: 's', unit: 's', note: 's', done: 'b' },
   catalog: { cat: 's', name: 's', spec: 's', unit: 's' },
+  tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', history: 'j' },
+  events: { type: 's', title: 's', date: 's', time: 's', siteId: 'nn_s', note: 's' },
 };
 async function importData(file) {
   try {
@@ -961,7 +977,7 @@ async function importData(file) {
       for (const x of (Array.isArray(json[st]) ? json[st] : [])) {
         if (!x || typeof x.id !== 'string') continue;
         const o = { id: x.id, created: Number(x.created) || Date.now() };
-        for (const [k, t] of Object.entries(FIELDS[st])) o[k] = t === 'b' ? !!x[k] : t === 'n' ? Number(x[k]) || 0 : t === 'nn' ? (x[k] == null || x[k] === '' ? null : Number(x[k])) : String(x[k] ?? '');
+        for (const [k, t] of Object.entries(FIELDS[st])) o[k] = t === 'j' ? JSON.parse(JSON.stringify(x[k] ?? null)) : t === 'nn_s' ? (x[k] ? String(x[k]) : null) : t === 'b' ? !!x[k] : t === 'n' ? Number(x[k]) || 0 : t === 'nn' ? (x[k] == null || x[k] === '' ? null : Number(x[k])) : String(x[k] ?? '');
         await run(st, 'readwrite', s => s.put({ ...o, updated: Number(x.updated) || Date.now() }));
       }
     }
@@ -974,9 +990,9 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '7';
-const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'sw.js', 'manifest.webmanifest',
-  'icons/icon-192-v3.png', 'icons/icon-512-v3.png', 'icons/icon-maskable-512-v3.png'];
+const APP_VERSION = '8';
+const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'sw.js', 'manifest.webmanifest',
+  'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {
   toast('Wird aktualisiert …');
   try {
