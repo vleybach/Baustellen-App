@@ -4,13 +4,13 @@
 
 // ====================== Datenbank ======================
 const DB_NAME = 'baustellen';
-const STORES = ['sites', 'times', 'reports', 'materials'];
+const STORES = ['sites', 'times', 'reports', 'materials', 'payments'];
 let db;
-const data = { sites: [], times: [], reports: [], materials: [] };
+const data = { sites: [], times: [], reports: [], materials: [], payments: [] };
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);
+    const req = indexedDB.open(DB_NAME, 3);
     req.onupgradeneeded = () => {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' });
     };
@@ -84,6 +84,7 @@ const ICONS = {
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   site: '<path d="M3 21h18M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/>',
   save: '<path d="M5 12l5 5 9-10"/>',
+  euro: '<path d="M17 6.5A7 7 0 007 12a7 7 0 0010 5.5"/><path d="M4 10h9M4 14h9"/>',
   refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>',
 };
 function icon(name) {
@@ -136,6 +137,19 @@ function addressLine(s) {
   const city = [s.zip, s.city].filter(Boolean).join(' ');
   return [s.street, city].filter(Boolean).join(', ');
 }
+const fmtMoney = n => (Math.round(n * 100) / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const parseNum = v => { const n = parseFloat(String(v || '').replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : null; };
+// Stundensatz eines Eintrags: der beim Speichern gültige, sonst der aktuelle der Baustelle
+function entryRate(e) { if (e.rate != null) return e.rate; const s = byId('sites', e.siteId); return s && s.rate != null ? s.rate : null; }
+function entryCost(e) { const r = entryRate(e), m = workMinutes(e); return r != null && m ? m / 60 * r : 0; }
+function siteMoney(siteId) {
+  const times = forSite('times', siteId);
+  const mins = times.reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
+  const earned = times.reduce((sum, e) => sum + entryCost(e), 0);
+  const paid = forSite('payments', siteId).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const noRate = times.some(e => entryRate(e) == null);
+  return { mins, earned, paid, open: Math.round((earned - paid) * 100) / 100, noRate };
+}
 const byId = (store, id) => data[store].find(x => x.id === id);
 const forSite = (store, siteId) => data[store].filter(x => x.siteId === siteId);
 
@@ -166,6 +180,7 @@ function render() {
     if (c === 'edit') return viewSiteForm(b);
     if (c === 'time' && d) return viewTimeForm(b, d === 'new' ? null : d);
     if (c === 'report' && d) return viewReportForm(b, d === 'new' ? null : d);
+    if (c === 'pay' && d) return viewPayForm(b, d === 'new' ? null : d);
     if (c === 'material' && d) return viewMaterialForm(b, d === 'new' ? null : d);
     return viewSite(b, c);
   }
@@ -230,11 +245,12 @@ function viewList() {
 // ====================== Eine Baustelle: Infokasten + Funktionen ======================
 const FUNCS = [
   ['zeiten', 'Arbeitszeit', 'clock'],
-  ['berichte', 'Tagesbericht', 'book'],
+  ['kosten', 'Kosten', 'euro'],
   ['material', 'Materialliste', 'box'],
 ];
 function viewSite(id, sub) {
   const s = byId('sites', id);
+  if (sub === 'berichte') sub = 'zeiten';
   const f = FUNCS.find(x => x[0] === sub);
   const main = h('main');
   if (!f) {
@@ -244,7 +260,7 @@ function viewSite(id, sub) {
   app.append(h('header', { class: 'topbar' },
     h('button', { class: 'icon-btn', 'aria-label': 'Zurück', onclick: back }, icon('back')),
     h('div', { class: 'ttl' }, h('h1', {}, f[1]), h('div', { class: 'tsite' }, s.name))), main);
-  ({ zeiten: tabTimes, berichte: tabReports, material: tabMaterial })[sub](s, main);
+  ({ zeiten: tabTimes, kosten: tabCosts, material: tabMaterial })[sub](s, main);
 }
 
 function siteHome(s, main) {
@@ -263,8 +279,8 @@ function siteHome(s, main) {
 
   const mins = forSite('times', s.id).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
   const openMat = forSite('materials', s.id).filter(m => !m.done).length;
-  const reports = forSite('reports', s.id).length;
-  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', berichte: reports + ' Bericht' + (reports === 1 ? '' : 'e'), material: openMat + ' offen' };
+  const money = siteMoney(s.id);
+  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', kosten: s.rate != null ? fmtMoney(money.open) + ' offen' : 'Stundensatz fehlt', material: openMat + ' offen' };
 
   main.append(
     h('div', { class: 'site-head' }, h('span', { class: 'circle' }, kindIcon(s.kind)),
@@ -274,14 +290,14 @@ function siteHome(s, main) {
           h('span', { class: 'ico' }, icon('edit')), h('div', { class: 'txt' }, 'Adresse und Telefon eintragen'))),
     h('div', { class: 'stats mt' },
       h('div', { class: 'stat' }, h('div', { class: 'n' }, fmtHours(mins).replace(' Std.', '')), h('div', { class: 'l' }, 'Stunden gesamt')),
-      h('div', { class: 'stat' }, h('div', { class: 'n' }, String(openMat)), h('div', { class: 'l' }, 'Material offen'))),
+      h('div', { class: 'stat' }, h('div', { class: 'n' }, fmtMoney(money.open)), h('div', { class: 'l' }, 'Noch offen'))),
     h('div', { class: 'section-title' }, 'Funktionen'),
     h('div', { class: 'funcs' }, FUNCS.map(([key, label, ic]) =>
       h('button', { class: 'func', onclick: () => go('site/' + s.id + '/' + key) },
         h('span', { class: 'fico' }, icon(ic)), h('span', { class: 'flbl' }, label), h('span', { class: 'fsub' }, subText[key])))),
     h('button', { class: 'btn danger mt', onclick: async () => {
-      if (!confirm('Baustelle „' + s.name + '“ mit allen Zeiten, Berichten und Materialien wirklich löschen?')) return;
-      for (const st of ['times', 'reports', 'materials']) for (const x of forSite(st, s.id)) await remove(st, x.id);
+      if (!confirm('Baustelle „' + s.name + '“ mit allen Arbeitszeiten, Zahlungen und Materialien wirklich löschen?')) return;
+      for (const st of ['times', 'reports', 'materials', 'payments']) for (const x of forSite(st, s.id)) await remove(st, x.id);
       await remove('sites', s.id);
       toast('Baustelle gelöscht');
       go('', true);
@@ -304,36 +320,139 @@ function groupByMonth(entries, extra) {
   return out;
 }
 
+// Verlauf: Arbeitstage, Zahlungen und alte Tagesberichte, neueste zuerst
+function timeline(siteId) {
+  const items = [
+    ...forSite('times', siteId).map(e => ({ type: 'time', date: e.date, key: '1' + (e.start || ''), e })),
+    ...forSite('payments', siteId).map(e => ({ type: 'pay', date: e.date, key: '2' + e.created, e })),
+    ...forSite('reports', siteId).map(e => ({ type: 'report', date: e.date, key: '0' + e.created, e })),
+  ];
+  return items.sort((x, y) => y.date.localeCompare(x.date) || y.key.localeCompare(x.key));
+}
+function timeItem(s, it) {
+  const e = it.e;
+  if (it.type === 'pay') return h('div', { class: 'entry pay', onclick: () => go('site/' + s.id + '/pay/' + e.id) },
+    h('span', { class: 'pay-ico' }, icon('euro')),
+    h('div', { class: 'txt' }, h('div', { class: 'date' }, 'Zahlung erhalten'),
+      h('div', { class: 'det' }, fmtDate(e.date) + (e.note ? ' · ' + e.note : ''))),
+    h('div', { class: 'hrs' }, '+ ' + fmtMoney(e.amount)));
+  if (it.type === 'report') return h('div', { class: 'entry', onclick: () => go('site/' + s.id + '/report/' + e.id) },
+    h('div', { class: 'txt' }, h('div', { class: 'date' }, fmtDate(e.date)), h('div', { class: 'det' }, 'Tagesbericht ohne Arbeitszeit'),
+      h('div', { class: 'note' }, e.text)));
+  const min = workMinutes(e);
+  const cost = entryCost(e);
+  return h('div', { class: 'entry', onclick: () => go('site/' + s.id + '/time/' + e.id) },
+    h('div', { class: 'txt' },
+      h('div', { class: 'date-row' }, h('span', { class: 'date' }, fmtDate(e.date)), h('span', { class: 'hrs' }, fmtHours(min))),
+      h('div', { class: 'det' }, e.start + ' – ' + e.end + ' Uhr' + (e.pause && e.pauseMin ? ' · Pause ' + e.pauseMin + ' Min.' : ' · ohne Pause') +
+        (cost ? ' · ' + fmtMoney(cost) : '')),
+      e.work ? h('div', { class: 'note' }, e.work) : h('div', { class: 'note missing' }, 'Noch nicht eingetragen, was gemacht wurde'),
+      e.note ? h('div', { class: 'det' }, e.note) : null));
+}
+
 function tabTimes(s, main) {
-  const entries = forSite('times', s.id).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start));
-  const total = entries.reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
+  const items = timeline(s.id);
+  const money = siteMoney(s.id);
   const thisMonth = todayISO().slice(0, 7);
-  const monthMin = entries.filter(e => e.date.startsWith(thisMonth)).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
+  const monthMin = forSite('times', s.id).filter(e => e.date.startsWith(thisMonth)).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
   main.append(h('div', { class: 'stats' },
     h('div', { class: 'stat' }, h('div', { class: 'n' }, fmtHours(monthMin).replace(' Std.', '')), h('div', { class: 'l' }, 'Stunden diesen Monat')),
-    h('div', { class: 'stat' }, h('div', { class: 'n' }, fmtHours(total).replace(' Std.', '')), h('div', { class: 'l' }, 'Stunden gesamt'))));
-  if (!entries.length) main.append(h('div', { class: 'empty' }, 'Noch keine Arbeitszeiten.', h('br'), 'Tippe unten auf „Arbeitszeit“.'));
-  for (const e of entries) {
-    const min = workMinutes(e);
-    e._el = h('div', { class: 'entry', onclick: () => go('site/' + s.id + '/time/' + e.id) },
-      h('div', { class: 'txt' },
-        h('div', { class: 'date' }, fmtDate(e.date)),
-        h('div', { class: 'det' }, e.start + ' – ' + e.end + ' Uhr' + (e.pause && e.pauseMin ? ' · Pause ' + e.pauseMin + ' Min.' : ' · ohne Pause'))),
-      h('div', { class: 'hrs' }, fmtHours(min)));
+    h('div', { class: 'stat' }, h('div', { class: 'n' }, fmtHours(money.mins).replace(' Std.', '')), h('div', { class: 'l' }, 'Stunden gesamt'))));
+  if (!items.length) main.append(h('div', { class: 'empty' }, 'Noch keine Arbeitszeiten.', h('br'), 'Tippe unten auf „Arbeitszeit“.'));
+  let cur = null, box = null;
+  for (const it of items) {
+    const m = it.date.slice(0, 7);
+    if (m !== cur) {
+      cur = m;
+      const mm = forSite('times', s.id).filter(e => e.date.startsWith(m)).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
+      main.append(h('div', { class: 'month' }, h('span', {}, monthLabel(it.date)), h('span', {}, mm ? fmtHours(mm) : '')));
+      box = h('div', { class: 'box' });
+      main.append(box);
+    }
+    box.append(timeItem(s, it));
   }
-  main.append(...groupByMonth(entries, list => fmtHours(list.reduce((sum, e) => sum + (workMinutes(e) || 0), 0))));
   app.append(h('button', { class: 'fab', onclick: () => go('site/' + s.id + '/time/new') }, icon('plus'), 'Arbeitszeit'));
 }
 
-function tabReports(s, main) {
-  const entries = forSite('reports', s.id).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
-  if (!entries.length) main.append(h('div', { class: 'empty' }, 'Noch keine Tagesberichte.', h('br'), 'Hier trägst du ein, was an einem Tag gemacht wurde.'));
-  for (const e of entries) {
-    e._el = h('div', { class: 'entry', onclick: () => go('site/' + s.id + '/report/' + e.id) },
-      h('div', { class: 'txt' }, h('div', { class: 'date' }, fmtDate(e.date)), h('div', { class: 'note' }, e.text)));
+function tabCosts(s, main) {
+  const money = siteMoney(s.id);
+  const rateRow = h('div', { class: 'box' }, h('div', { class: 'item tap', onclick: () => go('site/' + s.id + '/edit') },
+    h('span', { class: 'ico' }, icon('euro')),
+    h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Stundensatz'), h('div', { class: 'val' }, s.rate != null ? fmtMoney(s.rate) + ' pro Stunde' : 'Noch nicht eingetragen')),
+    h('span', { class: 'pill' }, 'Ändern')));
+  main.append(
+    h('div', { class: 'big-open' + (money.open <= 0 ? ' zero' : '') },
+      h('div', { class: 'l' }, money.open < 0 ? 'Zu viel bezahlt' : 'Noch offen'),
+      h('div', { class: 'n' }, fmtMoney(Math.abs(money.open)))),
+    h('div', { class: 'calc box' },
+      h('div', { class: 'crow' }, h('span', {}, 'Gearbeitet'), h('span', {}, fmtHours(money.mins) + ' (' + decHours(money.mins) + ' Std.)')),
+      h('div', { class: 'crow' }, h('span', {}, 'Verdient'), h('span', {}, fmtMoney(money.earned))),
+      h('div', { class: 'crow' }, h('span', {}, 'Schon bezahlt'), h('span', {}, '− ' + fmtMoney(money.paid))),
+      h('div', { class: 'crow total' }, h('span', {}, 'Offen'), h('span', {}, fmtMoney(money.open)))),
+    money.noRate ? h('p', { class: 'small warn' }, 'Es fehlt ein Stundensatz. Stunden ohne Stundensatz werden mit 0 € gerechnet.') : '',
+    h('button', { class: 'btn mt', onclick: () => go('site/' + s.id + '/pay/new') }, icon('check'), 'Bezahlt'),
+    h('div', { class: 'section-title' }, 'Abrechnung'),
+    rateRow);
+
+  // Abrechnungsverlauf: Zahlungen mit den Stunden davor
+  const items = timeline(s.id).filter(it => it.type !== 'report').reverse();
+  const periods = [];
+  let curP = { mins: 0, cost: 0, from: null, to: null, pay: null };
+  for (const it of items) {
+    if (it.type === 'time') {
+      curP.mins += workMinutes(it.e) || 0; curP.cost += entryCost(it.e);
+      curP.from = curP.from || it.date; curP.to = it.date;
+    } else { curP.pay = it.e; periods.push(curP); curP = { mins: 0, cost: 0, from: null, to: null, pay: null }; }
   }
-  main.append(...groupByMonth(entries));
-  app.append(h('button', { class: 'fab', onclick: () => go('site/' + s.id + '/report/new') }, icon('plus'), 'Tagesbericht'));
+  if (curP.mins) periods.push(curP);
+  main.append(h('div', { class: 'section-title' }, 'Verlauf'));
+  if (!periods.length) main.append(h('p', { class: 'small' }, 'Noch keine Arbeitszeiten oder Zahlungen.'));
+  const box = h('div', { class: 'box' });
+  for (const p of periods.reverse()) {
+    const range = p.from ? (p.from === p.to ? fmtDate(p.from) : fmtDate(p.from) + ' bis ' + fmtDate(p.to)) : 'ohne neue Stunden';
+    if (p.pay) box.append(h('div', { class: 'entry pay', onclick: () => go('site/' + s.id + '/pay/' + p.pay.id) },
+      h('span', { class: 'pay-ico' }, icon('euro')),
+      h('div', { class: 'txt' }, h('div', { class: 'date' }, 'Bezahlt am ' + fmtDate(p.pay.date)),
+        h('div', { class: 'det' }, 'Für ' + range + (p.mins ? ' · ' + fmtHours(p.mins) + ' · ' + fmtMoney(p.cost) : '')),
+        p.pay.note ? h('div', { class: 'det' }, p.pay.note) : null),
+      h('div', { class: 'hrs' }, fmtMoney(p.pay.amount))));
+    else box.append(h('div', { class: 'entry' },
+      h('div', { class: 'txt' }, h('div', { class: 'date' }, 'Noch nicht bezahlt'),
+        h('div', { class: 'det' }, range + ' · ' + fmtHours(p.mins))),
+      h('div', { class: 'hrs' }, fmtMoney(p.cost))));
+  }
+  if (periods.length) main.append(box);
+}
+
+function viewPayForm(siteId, id) {
+  const p = id ? byId('payments', id) : null;
+  if (id && !p) return go('site/' + siteId + '/kosten', true);
+  const money = siteMoney(siteId);
+  const amount = h('input', { inputmode: 'decimal', required: true, value: p ? String(p.amount).replace('.', ',') : (money.open > 0 ? money.open.toFixed(2).replace('.', ',') : '') });
+  const date = h('input', { type: 'date', required: true, value: p ? p.date : todayISO() });
+  const note = h('input', { value: p ? p.note : '', placeholder: 'z. B. Überweisung, bar, Rechnung Nr. 12' });
+  const form = h('form', { class: 'form' },
+    p ? null : h('div', { class: 'result' }, h('div', { class: 'n' }, fmtMoney(money.open)), h('div', { class: 'l' }, 'sind gerade offen')),
+    formCard('Zahlung', 'euro',
+      field('Betrag in € (bei Teilzahlung ändern)', amount),
+      field('Bezahlt am', date),
+      field('Bemerkung', note)),
+    h('button', { class: 'btn', type: 'submit' }, icon('check'), p ? 'Speichern' : 'Als bezahlt verbuchen'));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const n = parseNum(amount.value);
+    if (n == null || n <= 0 || !date.value) { toast('Bitte Betrag und Datum prüfen'); return; }
+    if (!p && !confirm('Wirklich ' + fmtMoney(n) + ' als bezahlt verbuchen (' + fmtDate(date.value) + ')?')) return;
+    const obj = p ? { ...p } : { id: newId(), siteId };
+    Object.assign(obj, { amount: Math.round(n * 100) / 100, date: date.value, note: note.value.trim() });
+    await save('payments', obj);
+    toast('Zahlung verbucht');
+    back();
+  });
+  formPage(p ? 'Zahlung ändern' : 'Bezahlt', form, p ? async () => {
+    if (!confirm('Diese Zahlung löschen? Der Betrag gilt dann wieder als offen.')) return;
+    await remove('payments', p.id); toast('Gelöscht'); back();
+  } : null);
 }
 
 function tabMaterial(s, main) {
@@ -406,6 +525,8 @@ function viewSiteForm(id) {
     formCard('Kontakt', 'user',
       field('Ansprechpartner', inp('contact', { placeholder: 'z. B. Herr Müller (Bauherr)' })),
       field('Telefonnummer', inp('phone', { type: 'tel', inputmode: 'tel', placeholder: '0171 1234567' }))),
+    formCard('Abrechnung', 'euro',
+      field('Stundensatz in € pro Stunde', h('input', { name: 'rate', inputmode: 'decimal', placeholder: 'z. B. 45', value: s.rate != null ? String(s.rate).replace('.', ',') : '' }))),
     formCard('Notizen', 'note',
       field('Zufahrt, Schlüssel, Besonderheiten …', h('textarea', { name: 'notes', rows: 4, value: s.notes || '' }))),
     h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
@@ -414,7 +535,16 @@ function viewSiteForm(id) {
     const obj = id ? { ...s } : { id: newId() };
     for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'notes']) obj[k] = form.elements[k].value.trim();
     obj.kind = kind;
+    obj.rate = parseNum(form.elements.rate.value);
     if (!obj.name) return form.elements.name.focus();
+    // Stundensatz geändert: fragen, ob er auch für bisherige Stunden gelten soll
+    if (id && obj.rate !== (s.rate ?? null) && forSite('times', id).some(t => t.rate != null && t.rate !== obj.rate)) {
+      if (confirm('Soll der neue Stundensatz auch für alle bisherigen Stunden gelten?\n\nOK = ja, alle Stunden neu berechnen\nAbbrechen = nein, nur für neue Stunden')) {
+        for (const t of forSite('times', id)) { const c = { ...t, rate: obj.rate }; await save('times', c); }
+      }
+    }
+    // Stunden ohne festen Satz bekommen den Satz, mit dem sie bisher gerechnet wurden
+    for (const t of forSite('times', obj.id)) if (t.rate == null) { const c = { ...t, rate: s.rate ?? obj.rate }; await save('times', c); }
     await save('sites', obj);
     toast('Gespeichert');
     if (id) back(); else go('site/' + obj.id, true);
@@ -429,7 +559,7 @@ function viewTimeForm(siteId, id) {
   // Vorschlag: Zeiten vom letzten Eintrag dieser Baustelle übernehmen
   const last = forSite('times', siteId).sort((a, b) => b.created - a.created)[0];
   const v = e || { date: todayISO(), start: last ? last.start : '07:00', end: last ? last.end : '16:00',
-    pause: last ? last.pause : true, pauseMin: last ? last.pauseMin : 30, note: '' };
+    pause: last ? last.pause : true, pauseMin: last ? last.pauseMin : 30, note: '', work: '' };
   let pause = !!v.pause;
   let pauseMin = Number(v.pauseMin) || 30;
 
@@ -441,7 +571,7 @@ function viewTimeForm(siteId, id) {
   const chips = h('div', { class: 'chips' });
   const pauseBox = h('div', {}, chips, field('Pause in Minuten', pauseInput));
   const result = h('div', { class: 'result' });
-  const note = h('textarea', { name: 'note', rows: 2, value: v.note || '', placeholder: 'optional' });
+  const work = h('textarea', { name: 'work', rows: 5, required: true, value: v.work || '', placeholder: 'z. B. Schalung gestellt, Bodenplatte betoniert, Lieferung Ziegel angenommen …' });
 
   const update = () => {
     sw.classList.toggle('on', pause);
@@ -468,14 +598,17 @@ function viewTimeForm(siteId, id) {
       h('div', { class: 'toggle' }, h('span', {}, 'Pause gemacht?'), sw),
       pauseBox),
     result,
-    formCard('Bemerkung', 'note', field('z. B. Regen, Überstunden', note)),
+    formCard('Was wurde gemacht? *', 'book', field('Tagesbericht (Pflichtfeld)', work)),
     h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
     const min = workMinutes({ start: start.value, end: end.value, pause, pauseMin });
     if (!date.value || min == null || min <= 0) { toast('Bitte Datum, Beginn und Ende prüfen'); return; }
-    const obj = e ? { ...e } : { id: newId(), siteId };
-    Object.assign(obj, { date: date.value, start: start.value, end: end.value, pause, pauseMin: pause ? pauseMin : 0, note: note.value.trim() });
+    if (!work.value.trim()) { toast('Bitte eintragen, was gemacht wurde'); work.focus(); return; }
+    const site = byId('sites', siteId);
+    const obj = e ? { ...e } : { id: newId(), siteId, rate: site.rate ?? null };
+    if (obj.rate == null) obj.rate = site.rate ?? null;
+    Object.assign(obj, { date: date.value, start: start.value, end: end.value, pause, pauseMin: pause ? pauseMin : 0, work: work.value.trim() });
     delete obj._el;
     await save('times', obj);
     toast('Arbeitszeit gespeichert');
@@ -547,7 +680,7 @@ function viewMaterialForm(siteId, id) {
 // ====================== Menü: Datensicherung ======================
 async function openMenu() {
   const fileInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
-  let info = data.sites.length + ' Baustelle(n), ' + data.times.length + ' Arbeitszeit(en), ' + data.reports.length + ' Tagesbericht(e) auf diesem Handy.';
+  let info = data.sites.length + ' Baustelle(n), ' + data.times.length + ' Arbeitszeit(en), ' + data.payments.length + ' Zahlung(en) auf diesem Handy.';
   const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
     h('div', { class: 'sheet-inner' },
       h('h3', {}, 'Datensicherung'),
@@ -573,8 +706,9 @@ function exportData() {
   toast('Sicherung gespeichert (Downloads)');
 }
 const FIELDS = {
-  sites: { kind: 's', name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', notes: 's' },
-  times: { siteId: 's', date: 's', start: 's', end: 's', pause: 'b', pauseMin: 'n', note: 's' },
+  sites: { kind: 's', rate: 'nn', name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', notes: 's' },
+  times: { siteId: 's', date: 's', start: 's', end: 's', pause: 'b', pauseMin: 'n', note: 's', work: 's', rate: 'nn' },
+  payments: { siteId: 's', date: 's', amount: 'n', note: 's' },
   reports: { siteId: 's', date: 's', text: 's' },
   materials: { siteId: 's', name: 's', qty: 's', unit: 's', note: 's', done: 'b' },
 };
@@ -588,7 +722,7 @@ async function importData(file) {
       for (const x of (Array.isArray(json[st]) ? json[st] : [])) {
         if (!x || typeof x.id !== 'string') continue;
         const o = { id: x.id, created: Number(x.created) || Date.now() };
-        for (const [k, t] of Object.entries(FIELDS[st])) o[k] = t === 'b' ? !!x[k] : t === 'n' ? Number(x[k]) || 0 : String(x[k] ?? '');
+        for (const [k, t] of Object.entries(FIELDS[st])) o[k] = t === 'b' ? !!x[k] : t === 'n' ? Number(x[k]) || 0 : t === 'nn' ? (x[k] == null || x[k] === '' ? null : Number(x[k])) : String(x[k] ?? '');
         await run(st, 'readwrite', s => s.put({ ...o, updated: Number(x.updated) || Date.now() }));
       }
     }
@@ -601,7 +735,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '5';
+const APP_VERSION = '6';
 const APP_FILES = ['./', 'index.html', 'style.css', 'app.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v3.png', 'icons/icon-512-v3.png', 'icons/icon-maskable-512-v3.png'];
 async function updateApp() {
@@ -627,11 +761,23 @@ async function updateApp() {
   }
 }
 
+// Alte, getrennte Tagesberichte an die Arbeitszeit vom selben Tag hängen (nichts geht verloren)
+async function mergeReports() {
+  for (const r of [...data.reports]) {
+    const t = data.times.find(x => x.siteId === r.siteId && x.date === r.date);
+    if (!t) continue;
+    const c = { ...t, work: [t.work, r.text].filter(Boolean).join('\n') };
+    await save('times', c);
+    await remove('reports', r.id);
+  }
+}
+
 // ====================== Start ======================
 (async function init() {
   db = await openDB();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadAll();
+  await mergeReports();
   render();
   if (sessionStorage.getItem('updated')) { sessionStorage.removeItem('updated'); toast('Aktualisiert (Version ' + APP_VERSION + ')'); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
