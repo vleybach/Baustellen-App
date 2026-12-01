@@ -285,6 +285,7 @@ function viewInvoice(siteId, id) {
   if (inv) {
     fill(inv);
     status.hidden = true;
+    main.insertBefore(h('button', { class: 'btn', type: 'button', onclick: () => shareInvoice(inv) }, icon('share'), 'Rechnung teilen'), form);
     docBox.append(deliverySection(inv));
     const f = inv.fileId && byId('files', inv.fileId);
     if (f) docBox.append(h('div', { class: 'section-title' }, 'Dokument'), docPreview(f.blob, f.mime),
@@ -366,4 +367,54 @@ function deliverySection(inv) {
   });
   box.append(file, h('button', { class: 'btn ghost mt', type: 'button', onclick: () => file.click() }, icon('plus'), 'Lieferschein hinzufügen (PDF oder Foto)'));
   return box;
+}
+
+// ---------- Rechnung teilen (WhatsApp, E-Mail …) ----------
+function safeName(t) { return (t || '').replace(/[^\wäöüÄÖÜß\-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
+function extOf(mime) { return mime === 'application/pdf' ? '.pdf' : '.jpg'; }
+function invoiceText(inv) {
+  const s = byId('sites', inv.siteId);
+  return ['Rechnung' + (inv.supplier ? ' von ' + inv.supplier : ''),
+    inv.number ? 'Nr. ' + inv.number : '',
+    inv.date ? 'vom ' + fmtDate(inv.date) : '',
+    inv.amount != null ? 'Betrag: ' + fmtMoney(inv.amount) : '',
+    s ? 'Baustelle: ' + s.name : '',
+    invStatus(inv).text].filter(Boolean).join('\n');
+}
+function invoiceFiles(inv, withDelivery) {
+  const base = safeName(inv.supplier) + (inv.number ? '_' + safeName(inv.number) : '');
+  const out = [];
+  const f = inv.fileId && byId('files', inv.fileId);
+  if (f) out.push(new File([f.blob], 'Rechnung' + (base ? '_' + base : '') + extOf(f.mime), { type: f.mime }));
+  if (withDelivery) (inv.deliveryIds || []).map(id => byId('files', id)).filter(Boolean).forEach((d, i) =>
+    out.push(new File([d.blob], 'Lieferschein_' + (i + 1) + (base ? '_' + base : '') + extOf(d.mime), { type: d.mime })));
+  return out;
+}
+async function doShare(inv, withDelivery) {
+  const files = invoiceFiles(inv, withDelivery);
+  const text = invoiceText(inv);
+  try {
+    if (files.length && navigator.canShare && navigator.canShare({ files })) {
+      await navigator.share({ files, text, title: 'Rechnung' });
+    } else if (navigator.share) {
+      // Handy kann hier keine Dateien teilen: Dateien speichern und Text teilen
+      files.forEach(f => { const a = h('a', { href: URL.createObjectURL(f), download: f.name }); document.body.append(a); a.click(); a.remove(); });
+      await navigator.share({ text, title: 'Rechnung' });
+    } else {
+      files.forEach(f => { const a = h('a', { href: URL.createObjectURL(f), download: f.name }); document.body.append(a); a.click(); a.remove(); });
+      toast(files.length ? 'Dateien gespeichert (Downloads)' : 'Kein Dokument vorhanden');
+    }
+  } catch (e) { if (e && e.name !== 'AbortError') toast('Teilen nicht möglich'); }
+}
+function shareInvoice(inv) {
+  const n = (inv.deliveryIds || []).filter(id => byId('files', id)).length;
+  if (!n) return doShare(inv, false);
+  const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
+    h('div', { class: 'sheet-inner' },
+      h('h3', {}, 'Rechnung teilen'),
+      h('p', { class: 'small' }, 'Danach wählst du aus, wohin: WhatsApp, E-Mail und so weiter.'),
+      h('button', { class: 'btn', onclick: () => { sheet.remove(); doShare(inv, true); } }, 'Mit ' + (n === 1 ? 'Lieferschein' : n + ' Lieferscheinen')),
+      h('button', { class: 'btn ghost', onclick: () => { sheet.remove(); doShare(inv, false); } }, 'Nur die Rechnung'),
+      h('button', { class: 'btn ghost', onclick: () => sheet.remove() }, 'Abbrechen')));
+  document.body.append(sheet);
 }
