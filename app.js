@@ -508,6 +508,7 @@ function shareText(s) {
 }
 async function shareList(s) {
   const text = shareText(s);
+  if (NATIVE) { NATIVE.share('', text, 'Materialliste ' + s.name); return; }
   if (navigator.share) {
     try { await navigator.share({ title: 'Materialliste ' + s.name, text }); } catch (e) { /* abgebrochen */ }
   } else {
@@ -958,6 +959,16 @@ async function openMenu() {
   });
   document.body.append(sheet);
 }
+// In der Android-App gibt es eine Brücke für Mail, Teilen und Speichern
+const NATIVE = window.AndroidBridge || null;
+async function blobToB64(b) { const d = await blobToDataUrl(b); return d.slice(d.indexOf(',') + 1); }
+async function filesToJson(files) { const out = []; for (const f of files) out.push({ name: f.name, data: await blobToB64(f) }); return JSON.stringify(out); }
+async function saveBlob(name, blob) {
+  if (NATIVE) { NATIVE.saveFile(name, blob.type || 'application/octet-stream', await blobToB64(blob)); return; }
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 const blobToDataUrl = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
 async function exportData() {
   const clean = {};
@@ -965,10 +976,8 @@ async function exportData() {
   clean.files = [];
   for (const f of data.files) clean.files.push({ id: f.id, mime: f.mime, name: f.name, created: f.created, data: await blobToDataUrl(f.blob) });
   const blob = new Blob([JSON.stringify({ app: 'baustellen', version: 2, exported: new Date().toISOString(), ...clean }, null, 2)], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: 'baustellen-sicherung-' + todayISO() + '.json' });
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('Sicherung gespeichert (Downloads)');
+  await saveBlob('baustellen-sicherung-' + todayISO() + '.json', blob);
+  if (!NATIVE) toast('Sicherung gespeichert (Downloads)');
 }
 const FIELDS = {
   sites: { kind: 's', rate: 'nn', name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', email: 's', notes: 's' },
@@ -1011,7 +1020,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '14';
+const APP_VERSION = '15';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {

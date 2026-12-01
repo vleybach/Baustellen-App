@@ -291,7 +291,7 @@ function viewInvoice(siteId, id) {
     docBox.append(deliverySection(inv));
     const f = inv.fileId && byId('files', inv.fileId);
     if (f) docBox.append(h('div', { class: 'section-title' }, 'Dokument'), docPreview(f.blob, f.mime),
-      h('a', { class: 'btn ghost mt', href: URL.createObjectURL(f.blob), download: f.name || 'rechnung' }, icon('doc'), 'Dokument speichern / öffnen'));
+      h('button', { class: 'btn ghost mt', type: 'button', onclick: () => saveBlob(f.name || ('rechnung' + extOf(f.mime)), f.blob) }, icon('doc'), 'Dokument speichern'));
     docBox.append(h('button', { class: 'btn danger mt', type: 'button', onclick: async () => {
       if (!confirm('Rechnung' + ((inv.deliveryIds || []).length ? ' mit Lieferscheinen' : '') + ' mit Dokument löschen?')) return;
       for (const fid of [inv.fileId, ...(inv.deliveryIds || [])]) if (fid) await remove('files', fid);
@@ -395,6 +395,7 @@ function invoiceFiles(inv, withDelivery) {
 async function doShare(inv, withDelivery) {
   const files = invoiceFiles(inv, withDelivery);
   const text = invoiceText(inv);
+  if (NATIVE) { NATIVE.share(await filesToJson(files), text, 'Rechnung'); return; }
   try {
     if (files.length && navigator.canShare && navigator.canShare({ files })) {
       await navigator.share({ files, text, title: 'Rechnung' });
@@ -429,6 +430,8 @@ async function mailInvoice(inv, email) {
   const body = invoiceText(inv);
   const files = invoiceFiles(inv, true);
   const mailto = 'mailto:' + encodeURIComponent(email).replace('%40', '@') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+  // Android-App: Mail-App öffnet sich mit Empfänger, Betreff, Text und Anhang. Nur noch „Senden“.
+  if (NATIVE) { NATIVE.email(email, subject, body, await filesToJson(files)); return; }
   if (!files.length || !(navigator.canShare && navigator.canShare({ files }))) { location.href = mailto; return; }
   try { await navigator.clipboard.writeText(email); } catch (e) { /* egal */ }
   const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },

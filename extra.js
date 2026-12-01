@@ -438,10 +438,7 @@ function exportIcs() {
   }
   lines.push('END:VCALENDAR');
   const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: 'baustelle-termine.ics' });
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('Datei gespeichert. Öffne sie, um sie in Google Kalender zu übernehmen.');
+  saveBlob('baustelle-termine.ics', blob).then(() => toast('Datei gespeichert. Öffne sie, um sie in Google Kalender zu übernehmen.'));
 }
 
 // ---------- Wetter (Open-Meteo, ohne Konto) ----------
