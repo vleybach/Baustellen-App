@@ -88,6 +88,8 @@ const ICONS = {
   tool: '<path d="M14.7 6.3a4 4 0 005 5L13 18a2.1 2.1 0 01-3-3z"/><path d="M14.7 6.3L12 3.6 9.5 6l2.7 2.7"/><path d="M3 21l6-6"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   plan: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
+  star: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6-4.5-4.1 6-.7z"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M10 13h4"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
@@ -193,6 +195,8 @@ function render() {
   document.body.classList.remove('has-nav');
   const [a, b, c, d] = parts;
   if (!a) return viewList();
+  if (a === 'projekte') return viewList('projekte');
+  if (a === 'archiv') return viewArchive();
   if (a === 'werkstatt') return viewWerkstatt(b);
   if (a === 'kalender') return viewKalender();
   if (a === 'tool' && b === 'new') return viewToolForm(null);
@@ -200,7 +204,7 @@ function render() {
   if (a === 'tool' && b) return c === 'edit' ? viewToolForm(b) : c === 'lend' ? viewLend(b) : viewTool(b);
   if (a === 'event' && b === 'new') return viewEventForm(null, c);
   if (a === 'event' && b) return viewEventForm(b);
-  if (a === 'new') return viewSiteForm(null);
+  if (a === 'new') return viewSiteForm(null, b === 'projekt');
   if (a === 'site' && byId('sites', b)) {
     if (c === 'edit') return viewSiteForm(b);
     if (c === 'time' && d) return viewTimeForm(b, d === 'new' ? null : d);
@@ -243,13 +247,15 @@ function kindIcon(kind) {
 
 // ====================== Startseite: Kacheln ======================
 let searchText = '';
-function viewList() {
+function viewList(mode) {
+  const projects = mode === 'projekte';
+  const pool = data.sites.filter(s => !s.archived && !!s.project === projects);
   const grid = h('div', { class: 'tiles' });
   const empty = h('div', { class: 'empty' });
   const fill = () => {
     grid.textContent = '';
     const q = searchText.trim().toLowerCase();
-    const items = data.sites
+    const items = pool
       .filter(s => !q || [s.name, s.street, s.zip, s.city, s.contact, s.phone, s.notes].some(v => (v || '').toLowerCase().includes(q)))
       .sort((x, y) => x.name.localeCompare(y.name, 'de'));
     for (const s of items) {
@@ -260,17 +266,32 @@ function viewList() {
     }
     empty.textContent = '';
     empty.hidden = items.length > 0;
-    if (!data.sites.length) empty.append(helmet(), 'Noch keine Baustellen.', h('br'), 'Tippe unten auf „Neue Baustelle“.');
+    if (!pool.length) empty.append(helmet(), projects ? 'Noch keine eigenen Projekte.' : 'Keine laufenden Baustellen.', h('br'), projects ? 'Tippe unten auf „Neues Projekt“.' : 'Tippe unten auf „Neue Baustelle“.');
     else empty.append('Nichts gefunden.');
   };
-  const search = h('input', { type: 'search', placeholder: 'Baustelle suchen', value: searchText, oninput: e => { searchText = e.target.value; fill(); } });
+  const search = h('input', { type: 'search', placeholder: projects ? 'Projekt suchen' : 'Baustelle suchen', value: searchText, oninput: e => { searchText = e.target.value; fill(); } });
+  if (projects) {
+    app.append(topbar('Projekte', { back: true }),
+      h('main', {}, h('p', { class: 'small' }, 'Deine eigenen Projekte, getrennt von den Kunden-Baustellen. Sie haben die gleichen Funktionen.'),
+        pool.length > 6 ? h('div', { class: 'search' }, icon('search'), search) : null, grid, empty),
+      h('button', { class: 'fab', onclick: () => go('new/projekt') }, icon('plus'), 'Neues Projekt'));
+    fill();
+    return;
+  }
+  const nProj = data.sites.filter(s => !s.archived && s.project).length, nArch = data.sites.filter(s => s.archived).length;
+  const homeLinks = h('div', { class: 'home-links' },
+    h('button', { class: 'func wide', onclick: () => go('projekte') }, h('span', { class: 'fico' }, icon('star')),
+      h('span', { class: 'ftxt' }, h('span', { class: 'flbl' }, 'Projekte'), h('span', { class: 'fsub' }, nProj ? nProj + ' laufend' : 'Eigene Projekte'))),
+    h('button', { class: 'func wide', onclick: () => go('archiv') }, h('span', { class: 'fico' }, icon('archive')),
+      h('span', { class: 'ftxt' }, h('span', { class: 'flbl' }, 'Archiv'), h('span', { class: 'fsub' }, nArch ? nArch + ' abgeschlossen' : 'Noch leer'))));
   app.append(
     topbar('Baustellen', { big: true, right: h('div', { class: 'top-actions' },
       h('button', { class: 'icon-btn', 'aria-label': 'App aktualisieren', onclick: updateApp }, icon('refresh')),
       h('button', { class: 'icon-btn', 'aria-label': 'Mein Konto', onclick: () => openLetterhead() }, icon('user')),
       h('button', { class: 'icon-btn', 'aria-label': 'Menü', onclick: openMenu }, icon('more'))) }),
     h('main', {},
-      data.sites.length > 6 ? h('div', { class: 'search' }, icon('search'), search) : null,
+      homeLinks,
+      pool.length > 6 ? h('div', { class: 'search' }, icon('search'), search) : null,
       grid, empty),
     h('button', { class: 'fab', onclick: () => go('new') }, icon('plus'), 'Neue Baustelle'));
   navBar('');
@@ -301,6 +322,42 @@ function viewSite(id, sub) {
   ({ zeiten: tabTimes, kosten: tabCosts, material: tabMaterial, werkzeug: tabTools, rechnungen: tabInvoices, plaene: tabPlans })[sub](s, main);
 }
 
+// ====================== Archiv ======================
+let archSearch = '';
+function viewArchive() {
+  const list = h('div');
+  const fill = () => {
+    list.textContent = '';
+    const q = archSearch.trim().toLowerCase();
+    const items = data.sites.filter(s => s.archived)
+      .filter(s => !q || [s.name, s.city, s.street, s.contact].some(v => (v || '').toLowerCase().includes(q)))
+      .sort((a, b) => b.archived.localeCompare(a.archived) || a.name.localeCompare(b.name, 'de'));
+    if (!items.length) { list.append(h('div', { class: 'empty' }, q ? 'Nichts gefunden.' : 'Noch nichts archiviert.', h('br'), q ? '' : 'Eine fertige Baustelle archivierst du unten auf ihrer Seite.')); return; }
+    let cur = null, box = null;
+    for (const s of items) {
+      const m = s.archived.slice(0, 7);
+      if (m !== cur) { cur = m; list.append(h('div', { class: 'month' }, h('span', {}, monthLabel(s.archived)), h('span', {}))); box = h('div', { class: 'box' }); list.append(box); }
+      box.append(h('div', { class: 'mat tap', onclick: () => go('site/' + s.id) },
+        h('span', { class: 'tool-pic' }, kindIcon(s.kind)),
+        h('div', { class: 'txt' }, h('div', { class: 'name' }, s.name),
+          h('div', { class: 'qty' }, [s.project ? 'Projekt' : 'Baustelle', s.city, 'abgeschlossen ' + fmtDate(s.archived)].filter(Boolean).join(' · '))),
+        h('span', { class: 'chev' }, icon('chev'))));
+    }
+  };
+  app.append(topbar('Archiv', { back: true }),
+    h('main', {}, h('p', { class: 'small' }, 'Abgeschlossene Baustellen und Projekte, neueste oben. Alles bleibt erhalten und kann wieder aktiviert werden.'),
+      h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: 'Im Archiv suchen', value: archSearch, oninput: e => { archSearch = e.target.value; fill(); } })),
+      list));
+  fill();
+}
+async function archiveSite(s) {
+  const here = data.tools.filter(t => t.siteId === s.id);
+  if (!confirm('„' + s.name + '“ abschließen und ins Archiv legen?' + (here.length ? '\n\n' + here.length + ' Werkzeug(e) von dort kommen zurück in die Werkstatt.' : '') + '\n\nAlle Daten bleiben erhalten.')) return;
+  for (const t of here) await moveTool(t, null, 'Zurück in die Werkstatt (' + s.name + ' abgeschlossen)');
+  await save('sites', { ...s, archived: todayISO() });
+  toast('Archiviert'); go('archiv', true);
+}
+
 function siteHome(s, main) {
   const rows = [];
   const addr = addressLine(s);
@@ -324,8 +381,9 @@ function siteHome(s, main) {
   const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', kosten: s.rate != null ? fmtMoney(money.open) + ' offen' : 'Stundensatz fehlt', material: openMat + ' offen', rechnungen: (n => n ? n + ' offen' : forSite('invoices', s.id).length + ' gesamt')(forSite('invoices', s.id).filter(i => !i.paidDate).length), werkzeug: data.tools.filter(t => t.siteId === s.id && !t.loan).length + ' hier', plaene: forSite('plans', s.id).length + ' gespeichert' };
 
   main.append(
+    s.archived ? h('div', { class: 'arch-banner' }, icon('archive'), h('span', {}, 'Abgeschlossen am ' + fmtDate(s.archived) + ', liegt im Archiv.')) : '',
     h('div', { class: 'site-head' }, h('span', { class: 'circle' }, kindIcon(s.kind)),
-      h('div', {}, h('div', { class: 'kname' }, (KINDS.find(k => k[0] === s.kind) || KINDS[0])[1]))),
+      h('div', {}, h('div', { class: 'kname' }, (KINDS.find(k => k[0] === s.kind) || KINDS[0])[1] + (s.project ? ' · eigenes Projekt' : '')))),
     rows.length ? h('div', { class: 'box' }, rows)
       : h('div', { class: 'box' }, h('div', { class: 'item tap', onclick: () => go('site/' + s.id + '/edit') },
           h('span', { class: 'ico' }, icon('edit')), h('div', { class: 'txt' }, 'Adresse und Telefon eintragen'))),
@@ -336,6 +394,9 @@ function siteHome(s, main) {
     h('div', { class: 'funcs' }, FUNCS.map(([key, label, ic]) =>
       h('button', { class: 'func', onclick: () => go('site/' + s.id + '/' + key) },
         h('span', { class: 'fico' }, icon(ic)), h('span', { class: 'flbl' }, label), h('span', { class: 'fsub' }, subText[key])))),
+    s.archived
+      ? h('button', { class: 'btn mt', onclick: async () => { await save('sites', { ...s, archived: '' }); toast('Wieder aktiv'); render(); } }, icon('refresh'), 'Wieder aktivieren')
+      : h('button', { class: 'btn ghost mt', onclick: () => archiveSite(s) }, icon('archive'), 'Abschließen und archivieren'),
     h('button', { class: 'btn danger mt', onclick: async () => {
       if (!confirm('Baustelle „' + s.name + '“ mit allen Arbeitszeiten, Zahlungen, Rechnungen, Plänen und Materialien wirklich löschen?')) return;
       for (const st of ['times', 'reports', 'materials', 'payments']) for (const x of forSite(st, s.id)) await remove(st, x.id);
@@ -598,7 +659,7 @@ function viewMatAdd(siteId) {
   main.append(h('div', { class: 'choice' },
     h('button', { class: 'func big', onclick: () => go('site/' + siteId + '/cat') },
       h('span', { class: 'fico' }, icon('book')), h('span', { class: 'flbl' }, 'Aus dem Katalog'),
-      h('span', { class: 'fsub' }, 'Holz, Schrauben, Nägel, Verbinder … Schritt für Schritt auswählen')),
+      h('span', { class: 'fsub' }, 'Holzbau, Elektro, Sanitär, Trockenbau, Maler … Schritt für Schritt auswählen')),
     h('button', { class: 'func big', onclick: () => go('site/' + siteId + '/material/custom') },
       h('span', { class: 'fico' }, icon('edit')), h('span', { class: 'flbl' }, 'Neu eingeben'),
       h('span', { class: 'fsub' }, 'Spezialteil oder etwas, das nicht im Katalog ist'))));
@@ -607,10 +668,13 @@ function viewMatAdd(siteId) {
 function viewCatalogRoot(siteId) {
   const s = byId('sites', siteId);
   const main = subPage('Katalog', s.name);
-  main.append(optGrid([
-    ...CATALOG.map(c => optBtn(c.l, cIcon(c.icon), () => go('site/' + siteId + '/cat/' + c.id))),
-    optBtn('Eigene Artikel', cIcon('eigene'), () => go('site/' + siteId + '/cat/eigene'), data.catalog.length + ' gespeichert'),
-  ]));
+  const btn = c => optBtn(c.l, cIcon(c.icon), () => go('site/' + siteId + '/cat/' + c.id));
+  main.append(
+    h('div', { class: 'section-title' }, 'Holzbau'),
+    optGrid([...CATALOG.filter(c => !c.trade).map(btn),
+      optBtn('Eigene Artikel', cIcon('eigene'), () => go('site/' + siteId + '/cat/eigene'), data.catalog.length + ' gespeichert')]),
+    h('div', { class: 'section-title' }, 'Andere Gewerke'),
+    optGrid(CATALOG.filter(c => c.trade).map(btn)));
 }
 
 // Auswahl aus dem Pfad (z. B. "2-0-5") Schritt für Schritt nachbauen
@@ -641,6 +705,12 @@ function viewCatalogStep(siteId, catId, path) {
   if (r.next) {
     const main = subPage(r.next.st.q, cat.l);
     if (crumbs) main.append(crumbs);
+    const goOpt = i => () => go('site/' + siteId + '/cat/' + catId + '/' + (path ? path + '-' : '') + i);
+    if (r.next.st.list) {
+      main.append(h('div', { class: 'box' }, r.next.opts.map((op, i) => h('div', { class: 'item tap', onclick: goOpt(i) },
+        h('div', { class: 'txt' }, op.l), h('span', { class: 'chev' }, icon('chev'))))));
+      return;
+    }
     main.append(optGrid(r.next.opts.map((op, i) => optBtn(op.l,
       op.rect ? rectIcon(op.rect[0], op.rect[1]) : op.icon ? cIcon(op.icon) : bigText(op.big || op.l),
       () => go('site/' + siteId + '/cat/' + catId + '/' + (path ? path + '-' : '') + i)))));
@@ -653,7 +723,7 @@ function viewCatalogStep(siteId, catId, path) {
   const inputs = cat.inputs(r.sel).map(inp => ({ ...inp, el: h('input', { inputmode: inp.type === 'num' ? 'decimal' : 'text', placeholder: inp.placeholder || '' }) }));
   const qty = h('input', { inputmode: 'decimal', value: '1' });
   const unit = h('select', {}, cat.units.map(u => h('option', { value: u }, u)));
-  unit.value = cat.unit;
+  unit.value = (cat.unitOf && cat.unitOf(r.sel)) || cat.unit;
   const note = h('input', { placeholder: 'optional' });
   const preview = h('div', { class: 'result' });
   const values = () => { const v = { ...r.sel }; for (const i of inputs) v[i.key] = i.el.value.trim(); return v; };
@@ -768,8 +838,10 @@ function formPage(title, form, onDelete) {
     h('main', {}, form, onDelete ? h('button', { class: 'btn danger mt', type: 'button', onclick: onDelete }, icon('trash'), 'Löschen') : null));
 }
 
-function viewSiteForm(id) {
-  const s = id ? byId('sites', id) : {};
+function viewSiteForm(id, asProject) {
+  const s = id ? byId('sites', id) : { project: !!asProject };
+  let project = !!s.project;
+  const pSw = h('button', { type: 'button', class: 'switch' + (project ? ' on' : ''), 'aria-label': 'Eigenes Projekt', onclick: () => { project = !project; pSw.classList.toggle('on', project); } });
   const inp = (name, attrs = {}) => h('input', { name, value: s[name] || '', ...attrs });
   let kind = s.kind || 'haus';
   const kinds = h('div', { class: 'kinds' });
@@ -794,6 +866,7 @@ function viewSiteForm(id) {
       field('E-Mail (z. B. für Rechnungen)', inp('email', { type: 'email', inputmode: 'email', placeholder: 'name@beispiel.de', autocapitalize: 'off' }))),
     formCard('Abrechnung', 'euro',
       field('Stundensatz in € pro Stunde', h('input', { name: 'rate', inputmode: 'decimal', placeholder: 'z. B. 45', value: s.rate != null ? String(s.rate).replace('.', ',') : '' }))),
+    h('div', { class: 'form-card' }, h('div', { class: 'toggle' }, h('span', { class: 'big-toggle' }, 'Eigenes Projekt (keine Kunden-Baustelle)'), pSw)),
     formCard('Notizen', 'note',
       field('Zufahrt, Schlüssel, Besonderheiten …', h('textarea', { name: 'notes', rows: 4, value: s.notes || '' }))),
     h('button', { class: 'btn', type: 'submit' }, icon('save'), 'Speichern'));
@@ -802,6 +875,8 @@ function viewSiteForm(id) {
     const obj = id ? { ...s } : { id: newId() };
     for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'email', 'notes']) obj[k] = form.elements[k].value.trim();
     obj.kind = kind;
+    obj.project = project;
+    obj.archived = obj.archived || '';
     obj.rate = parseNum(form.elements.rate.value);
     if (!obj.name) return form.elements.name.focus();
     // Stundensatz geändert: fragen, ob er auch für bisherige Stunden gelten soll
@@ -816,7 +891,7 @@ function viewSiteForm(id) {
     toast('Gespeichert');
     if (id) back(); else go('site/' + obj.id, true);
   });
-  formPage(id ? 'Baustelle bearbeiten' : 'Neue Baustelle', form);
+  formPage(id ? (s.project ? 'Projekt bearbeiten' : 'Baustelle bearbeiten') : (asProject ? 'Neues Projekt' : 'Neue Baustelle'), form);
   if (!id) form.elements.name.focus();
 }
 
@@ -1025,7 +1100,7 @@ async function exportData() {
   if (!NATIVE) toast('Sicherung gespeichert (Downloads)');
 }
 const FIELDS = {
-  sites: { kind: 's', rate: 'nn', name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', email: 's', notes: 's' },
+  sites: { kind: 's', project: 'b', archived: 's', rate: 'nn', name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', email: 's', notes: 's' },
   times: { siteId: 's', date: 's', start: 's', end: 's', pause: 'b', pauseMin: 'n', note: 's', work: 's', rate: 'nn' },
   payments: { siteId: 's', date: 's', amount: 'n', note: 's' },
   reports: { siteId: 's', date: 's', text: 's' },
@@ -1068,7 +1143,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '19';
+const APP_VERSION = '20';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'plaene.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {

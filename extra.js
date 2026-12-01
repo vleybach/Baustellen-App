@@ -302,7 +302,7 @@ function viewTool(id) {
   } else {
     if (!t.borrowed) main.append(h('button', { class: 'btn mt', onclick: () => go('tool/' + id + '/lend') }, icon('user'), 'Verleihen'));
     main.append(h('div', { class: 'section-title' }, 'Wohin bringen?'));
-    const opts = [[null, 'Werkstatt'], ...data.sites.slice().sort((a, b) => a.name.localeCompare(b.name, 'de')).map(s => [s.id, s.name])];
+    const opts = [[null, 'Werkstatt'], ...data.sites.filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(s => [s.id, s.name])];
     main.append(h('div', { class: 'chips' }, opts.map(([sid, label]) =>
       h('button', { class: 'chip' + ((t.siteId || null) === sid ? ' on' : ''), onclick: async () => {
         if ((t.siteId || null) === sid) return;
@@ -519,7 +519,7 @@ function viewEventForm(id, presetDate) {
   const title = h('input', { required: true, value: e ? e.title : '', placeholder: 'z. B. Lieferung KVH, Abnahme, Angebot abgeben' });
   const date = h('input', { type: 'date', required: true, value: e ? e.date : (presetDate || todayISO()) });
   const time = h('input', { type: 'time', value: e ? e.time || '' : '' });
-  const site = h('select', {}, h('option', { value: '' }, '– keine –'), data.sites.map(s => h('option', { value: s.id }, s.name)));
+  const site = h('select', {}, h('option', { value: '' }, '– keine –'), data.sites.filter(s => !s.archived || (e && e.siteId === s.id)).map(s => h('option', { value: s.id }, s.name)));
   site.value = e ? e.siteId || '' : '';
   const note = h('textarea', { rows: 3, value: e ? e.note || '' : '', placeholder: 'optional' });
   const chips = h('div', { class: 'chips' });

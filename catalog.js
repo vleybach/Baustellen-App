@@ -1,5 +1,5 @@
 'use strict';
-// Material-Katalog für Zimmerei und Holzbau.
+// Material-Katalog: Zimmerei/Holzbau und andere Gewerke.
 // Jeder Artikel wird Schritt für Schritt über Knöpfe ausgewählt, am Ende werden Maße und Menge eingetippt.
 
 // ---------- Symbole (Strichzeichnungen, 48 x 48) ----------
@@ -53,6 +53,17 @@ const CI = {
   // Folien
   rolle: '<path d="M10 14a6 6 0 0112 0v24a6 6 0 01-12 0z"/><path d="M16 8h22v30H16"/>',
   klebeband: '<circle cx="24" cy="24" r="15"/><circle cx="24" cy="24" r="7"/>',
+  // Andere Gewerke
+  elektro: '<path d="M27 4L11 27h11l-3 17 18-25H25z"/>',
+  sanitaer: '<path d="M8 14h18v8H8z"/><path d="M26 16h8a6 6 0 016 6v4h-8v-2a2 2 0 00-2-2h-4"/><path d="M14 14V8h6v6"/><path d="M36 32c-2 3-3 5-3 6a3 3 0 006 0c0-1-1-3-3-6z"/>',
+  heizung: '<rect x="8" y="12" width="32" height="24" rx="3"/><path d="M16 12v24M24 12v24M32 12v24M12 36v5M36 36v5M40 18h4"/>',
+  trockenbau: '<path d="M8 8h22v32H8z"/><path d="M34 8h6v32h-6"/><circle cx="13" cy="14" r="1.3"/><circle cx="13" cy="24" r="1.3"/><circle cx="13" cy="34" r="1.3"/><circle cx="25" cy="14" r="1.3"/><circle cx="25" cy="24" r="1.3"/><circle cx="25" cy="34" r="1.3"/>',
+  maler: '<rect x="8" y="8" width="28" height="10" rx="3"/><path d="M36 13h4v9H24v6"/><path d="M21 28h6v14h-6z"/>',
+  fliesen: '<rect x="8" y="8" width="32" height="32" rx="1"/><path d="M8 19h32M8 29h32M19 8v32M29 8v32"/>',
+  maurer: '<path d="M6 10h36v28H6z"/><path d="M6 19h36M6 28h36M18 10v9M30 10v9M12 19v9M24 19v9M36 19v9M18 28v10M30 28v10"/>',
+  dach: '<path d="M4 26L24 8l20 18"/><path d="M10 22v18h28V22"/><path d="M20 40V30h8v10"/>',
+  daemmung: '<path d="M8 10h32M8 38h32"/><path d="M8 24c3-10 6-10 8 0s5 10 8 0 5-10 8 0 5 10 8 0"/>',
+  duebel: '<path d="M14 20h20l4 4-4 4H14z"/><path d="M19 20v8M24 20v8M29 20v8"/><path d="M5 24h9"/>',
 };
 
 const o = (v, l, ic, big) => ({ v, l, icon: ic, big });
@@ -149,3 +160,184 @@ const CATALOG = [
     text: s => ({ name: s.typ + (s.gr ? ' ' + s.gr : ''), spec: [] }),
   },
 ];
+
+// ---------- Andere Gewerke ----------
+// Aufbau: Bereich -> Artikel -> (wenn üblich) Größe -> optionaler Zusatz -> Menge.
+// Artikel: [Name, Einheit, Größen]
+const T = (name, unit, sz) => [name, unit || 'Stück', sz || null];
+const ALL_UNITS = ['Stück', 'm', 'm²', 'm³', 'lfm', 'Rolle', 'Paket', 'Karton', 'Sack', 'Eimer', 'Kartusche', 'Dose', 'kg', 't', 'l', 'Satz'];
+function tradeCat(id, l, ic, groups) {
+  const item = s => (groups[s.g] || { items: [] }).items.find(x => x[0] === s.it) || T('');
+  return {
+    id, l, icon: ic, trade: true, unit: 'Stück', units: ALL_UNITS,
+    unitOf: s => item(s)[1],
+    steps: [
+      { key: 'g', q: 'Welcher Bereich?', opts: groups.map((g, i) => o(String(i), g.l, g.icon || ic)) },
+      { key: 'it', q: 'Was genau?', list: true, opts: s => groups[s.g].items.map(x => o(x[0], x[0])) },
+      { key: 'sz', q: 'Welche Größe?', when: s => !!item(s)[2], opts: s => item(s)[2].map(x => o(x, x, null, x)) },
+    ],
+    inputs: () => [{ key: 'gr', label: 'Zusatz (optional, z. B. Farbe, Hersteller, Maße)', type: 'text' }],
+    text: s => ({ name: s.it + (s.sz ? ' ' + s.sz : '') + (s.gr ? ' ' + s.gr : ''), spec: [l, groups[s.g].l] }),
+  };
+}
+const mm = arr => arr.map(x => x + ' mm');
+const DN = arr => arr.map(x => 'DN ' + x);
+
+const TRADES = [
+  tradeCat('elektro', 'Elektro', 'elektro', [
+    { l: 'Kabel & Leitungen', items: [
+      T('Mantelleitung NYM-J', 'm', ['3x1,5', '5x1,5', '3x2,5', '5x2,5', '5x4', '5x6', '5x10', '5x16']),
+      T('Erdkabel NYY-J', 'm', ['3x1,5', '3x2,5', '5x2,5', '5x4', '5x6', '5x10', '5x16']),
+      T('Gummileitung H07RN-F', 'm', ['3x1,5', '3x2,5', '5x1,5', '5x2,5', '5x4']),
+      T('Stegleitung NYIF', 'm', ['3x1,5', '3x2,5']),
+      T('Aderleitung H07V-K', 'm', ['1,5 mm²', '2,5 mm²', '4 mm²', '6 mm²', '10 mm²', '16 mm²']),
+      T('Fernmeldekabel J-Y(St)Y', 'm', ['2x2x0,6', '4x2x0,6', '10x2x0,6']),
+      T('Netzwerkkabel Cat.7', 'm'), T('Koaxialkabel', 'm'), T('Klingeldraht', 'm') ] },
+    { l: 'Dosen, Rohre & Kanäle', items: [
+      T('Gerätedose Unterputz', 'Stück', ['Ø 60 mm', 'Ø 68 mm', 'tief']),
+      T('Hohlwanddose', 'Stück', ['Ø 68 mm', 'tief', '2-fach', '3-fach']),
+      T('Abzweigdose Unterputz'), T('Abzweigdose Aufputz (Feuchtraum)'),
+      T('Installationsrohr flexibel', 'm', ['M16', 'M20', 'M25', 'M32']),
+      T('Installationsrohr starr', 'm', ['M16', 'M20', 'M25', 'M32']),
+      T('Kabelkanal', 'm', ['15x15', '20x20', '40x40', '40x60', '60x110']),
+      T('Kabelschutzrohr Erde', 'm', DN([50, 63, 110])) ] },
+    { l: 'Schalter & Steckdosen', items: [
+      T('Steckdose Schuko'), T('Steckdose mit Klappdeckel'), T('Aufputz-Steckdose Feuchtraum'),
+      T('Ausschalter'), T('Wechselschalter'), T('Kreuzschalter'), T('Serienschalter'), T('Taster'),
+      T('Rahmen', 'Stück', ['1-fach', '2-fach', '3-fach', '4-fach', '5-fach']),
+      T('CEE-Steckdose', 'Stück', ['16 A', '32 A']), T('Netzwerkdose'), T('Antennendose'), T('Blindabdeckung') ] },
+    { l: 'Verteiler & Schutz', items: [
+      T('Kleinverteiler', 'Stück', ['1-reihig', '2-reihig', '3-reihig', '4-reihig']), T('Zählerschrank'),
+      T('Leitungsschutzschalter', 'Stück', ['B10', 'B13', 'B16', 'C16', 'B20', 'B25', 'B32']),
+      T('FI-Schutzschalter', 'Stück', ['25 A 2-polig', '40 A 4-polig', '63 A 4-polig']),
+      T('FI/LS-Schalter', 'Stück', ['B16', 'C16']), T('Überspannungsschutz'), T('Hauptschalter'),
+      T('Hutschiene'), T('Phasenschiene'), T('N/PE-Klemme'), T('Potentialausgleichsschiene') ] },
+    { l: 'Klemmen & Befestigung', items: [
+      T('Verbindungsklemme (Wago)', 'Paket', ['2-fach', '3-fach', '5-fach']), T('Lüsterklemme', 'Stück'),
+      T('Aderendhülsen', 'Paket'), T('Kabelbinder', 'Paket'), T('Nagelschellen', 'Paket'),
+      T('Rohrschellen', 'Paket', ['M16', 'M20', 'M25']), T('Isolierband', 'Rolle'), T('Schrumpfschlauch', 'm'), T('Kabelschuhe', 'Paket') ] },
+    { l: 'Licht & Melder', items: [
+      T('LED-Panel'), T('Deckenleuchte'), T('Einbaustrahler'), T('Feuchtraumleuchte'), T('Außenleuchte'),
+      T('Bewegungsmelder'), T('Leuchtmittel LED', 'Stück', ['E27', 'E14', 'GU10']), T('Rauchmelder'), T('Baustrahler') ] },
+  ]),
+  tradeCat('sanitaer', 'Sanitär', 'sanitaer', [
+    { l: 'Rohre', items: [
+      T('Mehrschichtverbundrohr', 'm', mm([16, 20, 26, 32])), T('Kupferrohr', 'm', mm([12, 15, 18, 22, 28])),
+      T('Edelstahl-Pressrohr', 'm', mm([15, 18, 22, 28])), T('PE-Rohr Wasser', 'm', mm([25, 32, 40])),
+      T('HT-Rohr (Abwasser innen)', 'Stück', DN([40, 50, 75, 110])), T('KG-Rohr (Abwasser Erde)', 'Stück', DN([110, 125, 160, 200])) ] },
+    { l: 'Formteile', items: [
+      T('Bogen 90°'), T('Bogen 45°'), T('T-Stück'), T('Muffe / Kupplung'), T('Reduzierung'),
+      T('Übergang Innengewinde'), T('Übergang Außengewinde'), T('Wandscheibe'),
+      T('HT-Bogen', 'Stück', DN([40, 50, 75, 110])), T('HT-Abzweig', 'Stück', DN([40, 50, 75, 110])),
+      T('KG-Bogen', 'Stück', DN([110, 125, 160])), T('KG-Abzweig', 'Stück', DN([110, 125, 160])), T('Stopfen / Endkappe') ] },
+    { l: 'Armaturen & Ventile', items: [
+      T('Kugelhahn'), T('Eckventil'), T('Waschtischarmatur'), T('Küchenarmatur'), T('Brausethermostat'),
+      T('Unterputz-Thermostat'), T('Druckminderer'), T('Rückflussverhinderer'), T('Siphon'), T('Außenwandventil frostsicher') ] },
+    { l: 'Bad & WC', items: [
+      T('Vorwandelement WC'), T('Vorwandelement Waschtisch'), T('Wand-WC'), T('WC-Sitz'), T('Betätigungsplatte'),
+      T('Waschtisch'), T('Duschwanne'), T('Duschrinne'), T('Duschabtrennung'), T('Badewanne'), T('Wannenträger') ] },
+    { l: 'Dichten & Befestigen', items: [
+      T('Hanf', 'Stück'), T('Dichtpaste', 'Dose'), T('Gewindedichtband', 'Rolle'),
+      T('Rohrschelle', 'Stück', mm([15, 18, 22, 28, 50, 75, 110])), T('Montageschiene', 'm'),
+      T('Rohrisolierung', 'm', mm([15, 18, 22, 28])), T('Sanitär-Silikon', 'Kartusche'), T('Gleitmittel', 'Dose') ] },
+  ]),
+  tradeCat('heizung', 'Heizung', 'heizung', [
+    { l: 'Heizkörper', items: [
+      T('Plattenheizkörper', 'Stück', ['Typ 11', 'Typ 21', 'Typ 22', 'Typ 33']), T('Badheizkörper'),
+      T('Thermostatkopf'), T('Heizkörperventil'), T('Anschlussgarnitur (H-Block)'), T('Rücklaufverschraubung'), T('Heizkörperkonsole', 'Satz') ] },
+    { l: 'Fußbodenheizung', items: [
+      T('Noppenplatte / Systemplatte', 'm²'), T('Heizrohr PE-RT', 'm', ['14x2', '16x2', '17x2']), T('Randdämmstreifen', 'm'),
+      T('Heizkreisverteiler', 'Stück', ['2 Kreise', '3 Kreise', '4 Kreise', '5 Kreise', '6 Kreise', '8 Kreise', '10 Kreise', '12 Kreise']),
+      T('Verteilerschrank'), T('Stellantrieb'), T('Raumthermostat'), T('Tackernadeln', 'Paket') ] },
+    { l: 'Technik & Zubehör', items: [
+      T('Umwälzpumpe'), T('Ausdehnungsgefäß'), T('Schnellentlüfter'), T('Kappenventil'), T('KFE-Hahn'),
+      T('Manometer'), T('Thermometer'), T('Rohrisolierung', 'm', mm([15, 18, 22, 28, 35])) ] },
+  ]),
+  tradeCat('trockenbau', 'Trockenbau', 'trockenbau', [
+    { l: 'Platten', items: [
+      T('Gipskartonplatte GKB', 'Stück', ['9,5 mm', '12,5 mm', '15 mm']), T('Feuchtraumplatte GKBI (grün)', 'Stück', ['12,5 mm']),
+      T('Feuerschutzplatte GKF (rot)', 'Stück', ['12,5 mm', '15 mm', '18 mm']), T('Gipsfaserplatte', 'Stück', ['10 mm', '12,5 mm', '15 mm']),
+      T('Zementbauplatte', 'Stück', ['12,5 mm']), T('Lochplatte / Akustikplatte') ] },
+    { l: 'Profile', items: [
+      T('CW-Profil', 'Stück', ['50', '75', '100']), T('UW-Profil', 'Stück', ['50', '75', '100']),
+      T('CD-Profil 60x27', 'Stück'), T('UD-Profil 28x27', 'Stück'), T('UA-Profil (Türpfosten)', 'Stück', ['50', '75', '100']),
+      T('Direktabhänger', 'Stück'), T('Noniusabhänger', 'Stück'), T('Kreuzverbinder', 'Stück'), T('Längsverbinder', 'Stück'), T('Kantenschutz', 'Stück') ] },
+    { l: 'Schrauben & Befestigung', items: [
+      T('Schnellbauschrauben', 'Paket', ['3,5x25', '3,5x35', '3,9x45', '3,9x55']), T('Blechschrauben / Profilschrauben', 'Paket'),
+      T('Deckennagel', 'Paket'), T('Anschlussdichtung', 'Rolle', ['50 mm', '70 mm', '95 mm']) ] },
+    { l: 'Spachtel & Dämmung', items: [
+      T('Fugenspachtel', 'Sack'), T('Fertigspachtel', 'Eimer'), T('Fugendeckstreifen', 'Rolle'), T('Glasfaser-Bewehrungsband', 'Rolle'),
+      T('Trennwandplatte Mineralwolle', 'm²', ['40 mm', '60 mm', '80 mm', '100 mm']), T('Revisionsklappe') ] },
+  ]),
+  tradeCat('maler', 'Maler', 'maler', [
+    { l: 'Farben & Grundierung', items: [
+      T('Dispersionsfarbe innen', 'Eimer'), T('Fassadenfarbe', 'Eimer'), T('Silikatfarbe', 'Eimer'), T('Tiefgrund', 'Eimer'),
+      T('Haftgrund', 'Eimer'), T('Abtönfarbe', 'Stück'), T('Lack', 'Dose'), T('Lasur', 'Dose'), T('Holzschutz', 'Dose') ] },
+    { l: 'Spachtel, Putz & Tapete', items: [
+      T('Spachtelmasse', 'Sack'), T('Feinspachtel', 'Eimer'), T('Rollputz', 'Eimer'), T('Reibeputz', 'Eimer'), T('Acryl', 'Kartusche'),
+      T('Malervlies', 'Rolle'), T('Raufaser', 'Rolle'), T('Tapete', 'Rolle'), T('Tapetenkleister', 'Paket') ] },
+    { l: 'Abdecken & Zubehör', items: [
+      T('Abdeckfolie', 'Rolle'), T('Abdeckvlies', 'Rolle'), T('Malerkrepp', 'Rolle', ['19 mm', '30 mm', '38 mm', '50 mm']),
+      T('Farbrolle', 'Stück'), T('Pinsel', 'Stück'), T('Farbwanne / Abstreifgitter', 'Stück'),
+      T('Schleifpapier', 'Paket', ['K 80', 'K 120', 'K 180', 'K 240']) ] },
+  ]),
+  tradeCat('fliesen', 'Fliesen', 'fliesen', [
+    { l: 'Fliesen', items: [T('Bodenfliese', 'm²'), T('Wandfliese', 'm²'), T('Feinsteinzeug', 'm²'), T('Mosaik', 'm²'), T('Sockelfliese', 'lfm')] },
+    { l: 'Kleber & Fugen', items: [
+      T('Flexkleber', 'Sack'), T('Schnellkleber', 'Sack'), T('Fugenmörtel', 'Sack'), T('Silikon', 'Kartusche'),
+      T('Grundierung', 'Eimer'), T('Ausgleichsmasse', 'Sack') ] },
+    { l: 'Abdichtung', items: [
+      T('Flüssigabdichtung', 'Eimer'), T('Dichtband', 'Rolle'), T('Dichtecke innen'), T('Dichtecke außen'),
+      T('Dichtmanschette'), T('Entkopplungsmatte', 'm²') ] },
+    { l: 'Schienen & Zubehör', items: [
+      T('Fliesenkreuze', 'Paket', ['2 mm', '3 mm', '5 mm']), T('Nivelliersystem', 'Paket'),
+      T('Abschlussschiene', 'Stück', ['8 mm', '10 mm', '12,5 mm']), T('Eckschiene', 'Stück'), T('Bewegungsfugenprofil', 'Stück') ] },
+  ]),
+  tradeCat('maurer', 'Maurer & Beton', 'maurer', [
+    { l: 'Steine', items: [
+      T('Kalksandstein', 'Stück'), T('Porenbetonstein', 'Stück'), T('Hochlochziegel', 'Stück'), T('Planstein', 'Stück'),
+      T('Schalungsstein', 'Stück', mm([175, 240, 300])), T('Fertigsturz', 'Stück') ] },
+    { l: 'Mörtel, Beton & Putz', items: [
+      T('Mauermörtel', 'Sack'), T('Dünnbettmörtel', 'Sack'), T('Fertigbeton', 'Sack'), T('Transportbeton', 'm³', ['C20/25', 'C25/30', 'C30/37']),
+      T('Zement', 'Sack'), T('Estrich', 'Sack'), T('Kalkzementputz', 'Sack'), T('Sand', 't'), T('Kies', 't') ] },
+    { l: 'Bewehrung', items: [
+      T('Baustahlmatte', 'Stück', ['Q188', 'Q257', 'Q335', 'R188', 'R257']), T('Betonstahl', 'Stück', mm([8, 10, 12, 14, 16, 20])),
+      T('Abstandhalter', 'Paket'), T('Bindedraht', 'Rolle'), T('Bügel', 'Stück') ] },
+    { l: 'Abdichtung & Zubehör', items: [
+      T('Mauersperrbahn', 'Rolle'), T('Dichtschlämme', 'Sack'), T('Bitumenanstrich', 'Eimer'), T('Bitumen-Dickbeschichtung', 'Eimer'),
+      T('Noppenbahn', 'Rolle'), T('Maueranker', 'Paket'), T('Schaltafel', 'Stück') ] },
+  ]),
+  tradeCat('dach', 'Dach & Spengler', 'dach', [
+    { l: 'Eindeckung', items: [
+      T('Dachziegel', 'Stück'), T('Betondachstein', 'Stück'), T('Firstziegel', 'Stück'), T('Ortgangziegel', 'Stück'),
+      T('Lüfterziegel', 'Stück'), T('Trapezblech', 'm²'), T('Bitumenschindel', 'Paket'), T('EPDM-Folie', 'm²') ] },
+    { l: 'Dachzubehör', items: [
+      T('Firstrolle', 'Rolle'), T('Firstlattenhalter', 'Stück'), T('Lüftungsgitter / Traufkamm', 'm'), T('Vogelschutzgitter', 'm'),
+      T('Sturmklammern', 'Paket'), T('Schneefanggitter', 'Stück'), T('Sicherheitsdachhaken', 'Stück'), T('Dachfenster', 'Stück') ] },
+    { l: 'Dachentwässerung', items: [
+      T('Dachrinne', 'Stück', ['Zuschnitt 250', 'Zuschnitt 333', 'Zuschnitt 400']), T('Rinnenhaken', 'Stück'),
+      T('Rinnenstutzen', 'Stück'), T('Rinnenendstück', 'Stück'), T('Rinnenwinkel', 'Stück'),
+      T('Fallrohr', 'Stück', DN([60, 80, 100, 120])), T('Fallrohrbogen', 'Stück', DN([60, 80, 100, 120])),
+      T('Rohrschelle Fallrohr', 'Stück', DN([60, 80, 100, 120])), T('Standrohr', 'Stück') ] },
+    { l: 'Bleche', items: [T('Ortgangblech', 'Stück'), T('Kehlblech', 'Stück'), T('Traufblech', 'Stück'), T('Wandanschlussblech', 'Stück'), T('Kaminverwahrung', 'Satz')] },
+  ]),
+  tradeCat('daemmung', 'Dämmung', 'daemmung', [
+    { l: 'Dämmstoffe', items: [
+      T('Zwischensparrendämmung Mineralwolle', 'm²', mm([100, 120, 140, 160, 180, 200, 220, 240])),
+      T('Holzfaser flexibel', 'm²', mm([60, 80, 100, 120, 140, 160, 180, 200])),
+      T('Holzfaser-Aufsparrendämmung', 'm²', mm([60, 80, 100, 120, 160, 200])),
+      T('PIR-Aufsparrendämmung', 'm²', mm([100, 120, 140, 160, 180, 200])),
+      T('EPS Fassadendämmung', 'm²', mm([80, 100, 120, 140, 160])), T('XPS Perimeterdämmung', 'm²', mm([60, 80, 100, 120])),
+      T('Trittschalldämmung', 'm²', mm([20, 30, 40])), T('Einblasdämmung Zellulose', 'Sack') ] },
+  ]),
+  tradeCat('duebel', 'Dübel & Montage', 'duebel', [
+    { l: 'Dübel & Anker', items: [
+      T('Universaldübel', 'Paket', ['5', '6', '8', '10', '12']), T('Hohlraumdübel', 'Paket'), T('Rahmendübel', 'Paket', ['8', '10']),
+      T('Nageldübel', 'Paket', ['6', '8']), T('Schwerlastanker', 'Stück', ['M8', 'M10', 'M12', 'M16']),
+      T('Injektionsmörtel (Verbundanker)', 'Kartusche'), T('Siebhülse', 'Paket') ] },
+    { l: 'Kleben & Schäumen', items: [
+      T('PU-Montageschaum', 'Dose'), T('Pistolenschaum', 'Dose'), T('Montagekleber', 'Kartusche'), T('Silikon', 'Kartusche'),
+      T('Acryl', 'Kartusche'), T('Baukleber', 'Kartusche') ] },
+  ]),
+];
+CATALOG.push(...TRADES);
