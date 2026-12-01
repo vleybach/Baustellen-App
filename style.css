@@ -310,3 +310,14 @@ a.btn { text-decoration: none; }
 .deliv:first-child { border-top: 0; }
 .deliv .mat { border-top: 0; }
 .deliv-prev { padding: 0 12px 12px; }
+
+/* Geliehenes Werkzeug (gehört anderen): rot */
+.mat.borrowed { background: #fdecea; }
+.tool-pic.p-borrowed { border-color: var(--danger); }
+.mat .qty.borrow-line { color: var(--danger); font-weight: 600; }
+.seg button.red:not(.on) { color: var(--danger); }
+.borrow-title { color: var(--danger); }
+.borrow-box { border-color: #f5b5ae; }
+.item.late .val { color: var(--danger); font-weight: 700; }
+.borrow-card { border-color: #f5b5ae; }
+.danger-text { color: var(--danger); }

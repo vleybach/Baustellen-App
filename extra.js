@@ -17,15 +17,24 @@ function toolPlace(t) {
   if (s) return { cls: 'p-site', text: 'Auf Baustelle ' + s.name };
   return { cls: 'p-home', text: 'In der Werkstatt' };
 }
+// Von anderen geliehenes Werkzeug (gehört nicht mir): rot markiert
+function borrowInfo(t) {
+  const b = t.borrowed;
+  if (!b) return null;
+  const late = !!(b.due && b.due < todayISO());
+  return { late, text: 'Geliehen von ' + b.owner + (b.due ? (late ? ' · Rückgabe überfällig (' + fmtDate(b.due) + ')' : ' · zurück bis ' + fmtDate(b.due)) : '') };
+}
 function toolRow(t, onclick) {
-  const pl = toolPlace(t);
-  return h('div', { class: 'mat tap', onclick: onclick || (() => go('tool/' + t.id)) },
-    h('span', { class: 'tool-pic ' + pl.cls }, toolVisual(t)),
-    h('div', { class: 'txt' }, h('div', { class: 'name' }, t.name), h('div', { class: 'qty place ' + pl.cls }, pl.text)),
+  const pl = toolPlace(t), bi = borrowInfo(t);
+  return h('div', { class: 'mat tap' + (bi ? ' borrowed' : ''), onclick: onclick || (() => go('tool/' + t.id)) },
+    h('span', { class: 'tool-pic ' + (bi ? 'p-borrowed' : pl.cls) }, toolVisual(t)),
+    h('div', { class: 'txt' }, h('div', { class: 'name' }, t.name), h('div', { class: 'qty place ' + pl.cls }, pl.text),
+      bi ? h('div', { class: 'qty borrow-line' + (bi.late ? ' late' : '') }, bi.text) : null),
     h('span', { class: 'chev' }, icon('chev')));
 }
 
 function viewWerkstatt(tab) {
+  if (tab === 'geliehen') return viewBorrowed();
   const lentOnly = tab === 'verliehen';
   const list = h('div', { class: 'box' });
   const empty = h('div', { class: 'empty' });
@@ -33,7 +42,7 @@ function viewWerkstatt(tab) {
     const q = toolSearch.trim().toLowerCase();
     const tools = data.tools
       .filter(t => !lentOnly || t.loan)
-      .filter(t => !q || [t.name, t.note, t.loan && t.loan.name].some(v => (v || '').toLowerCase().includes(q)))
+      .filter(t => !q || [t.name, t.note, t.loan && t.loan.name, t.borrowed && t.borrowed.owner].some(v => (v || '').toLowerCase().includes(q)))
       .sort((a, b) => a.name.localeCompare(b.name, 'de'));
     list.textContent = '';
     tools.forEach(t => list.append(toolRow(t)));
@@ -44,9 +53,7 @@ function viewWerkstatt(tab) {
   const lentCount = data.tools.filter(t => t.loan).length;
   app.append(topbar('Werkstatt', { big: true }),
     h('main', {},
-      h('div', { class: 'seg' },
-        h('button', { class: lentOnly ? '' : 'on', onclick: () => go('werkstatt', true) }, 'Alle (' + data.tools.length + ')'),
-        h('button', { class: lentOnly ? 'on' : '', onclick: () => go('werkstatt/verliehen', true) }, 'Verliehen (' + lentCount + ')')),
+      werkstattTabs(lentOnly ? 'verliehen' : 'alle'),
       h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: 'Werkzeug suchen', value: toolSearch,
         oninput: e => { toolSearch = e.target.value; fill(); } })),
       list, empty),
@@ -55,12 +62,98 @@ function viewWerkstatt(tab) {
   fill();
 }
 
-function viewToolForm(id) {
+function werkstattTabs(on) {
+  const n = { alle: data.tools.length, verliehen: data.tools.filter(t => t.loan).length, geliehen: data.tools.filter(t => t.borrowed).length };
+  return h('div', { class: 'seg seg3' }, [['alle', 'Alle', 'werkstatt'], ['verliehen', 'Verliehen', 'werkstatt/verliehen'], ['geliehen', 'Geliehen', 'werkstatt/geliehen']].map(([k, l, path]) =>
+    h('button', { class: (on === k ? 'on' : '') + (k === 'geliehen' && n.geliehen ? ' red' : ''), onclick: () => { if (on !== k) go(path, true); } }, l + ' (' + n[k] + ')')));
+}
+
+// Reiter „Geliehen“: was ich gerade von anderen habe, darunter der Leihkatalog (wer hat was)
+let borrowSearch = '';
+function viewBorrowed() {
+  const cur = data.tools.filter(t => t.borrowed).sort((a, b) => (a.borrowed.due || '9').localeCompare(b.borrowed.due || '9') || a.name.localeCompare(b.name, 'de'));
+  const catBox = h('div');
+  const fillCat = () => {
+    catBox.textContent = '';
+    const q = borrowSearch.trim().toLowerCase();
+    const list = data.borrowcat.filter(c => !q || [c.name, c.owner, c.note].some(v => (v || '').toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de') || a.owner.localeCompare(b.owner, 'de'));
+    if (!list.length) { catBox.append(h('p', { class: 'small' }, q ? 'Nichts gefunden.' : 'Sobald du dir etwas leihst, steht es hier, auch nach der Rückgabe. So weißt du später, wer was hat.')); return; }
+    catBox.append(h('div', { class: 'box' }, list.map(c => {
+      const last = (c.times || []).slice(-1)[0];
+      const now = data.tools.some(t => t.borrowed && t.borrowed.catId === c.id);
+      return h('div', { class: 'mat tap', onclick: () => openBorrowCat(c) },
+        h('span', { class: 'tool-pic' }, toolVisual(c)),
+        h('div', { class: 'txt' }, h('div', { class: 'name' }, c.name), h('div', { class: 'qty' }, 'Hat: ' + c.owner + (c.phone ? ' · ' + c.phone : '')),
+          h('div', { class: 'qty' }, now ? 'Gerade bei dir' : last ? (c.times.length === 1 ? 'Einmal geliehen' : c.times.length + '× geliehen') + ', zuletzt ' + fmtDate(last.since) : '')),
+        h('span', { class: 'chev' }, icon('chev')));
+    })));
+  };
+  app.append(topbar('Werkstatt', { big: true }),
+    h('main', {},
+      werkstattTabs('geliehen'),
+      h('div', { class: 'section-title' }, 'Gerade bei mir (' + cur.length + ')'),
+      cur.length ? h('div', { class: 'box' }, cur.map(t => toolRow(t))) : h('p', { class: 'small' }, 'Du hast gerade nichts geliehen.'),
+      h('div', { class: 'section-title' }, 'Leihkatalog: wer hat was'),
+      data.borrowcat.length > 4 ? h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: 'Werkzeug oder Name suchen', value: borrowSearch,
+        oninput: e => { borrowSearch = e.target.value; fillCat(); } })) : null,
+      catBox),
+    h('button', { class: 'fab', onclick: () => go('tool/borrow') }, icon('plus'), 'Geliehen'));
+  navBar('werkstatt');
+  fillCat();
+}
+function openBorrowCat(c) {
+  const now = data.tools.find(t => t.borrowed && t.borrowed.catId === c.id);
+  const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
+    h('div', { class: 'sheet-inner' },
+      h('h3', {}, c.name),
+      h('p', { class: 'small' }, 'Besitzer: ' + c.owner + (c.phone ? ', Tel. ' + c.phone : '') + (c.note ? '. ' + c.note : '')),
+      (c.times || []).length ? h('p', { class: 'small' }, 'Geliehen: ' + c.times.slice().reverse().map(x => fmtDate(x.since) + (x.returned ? ' bis ' + fmtDate(x.returned) : ' (noch bei dir)')).join(', ')) : null,
+      now ? h('button', { class: 'btn', onclick: () => { sheet.remove(); go('tool/' + now.id); } }, 'Ist gerade bei dir: öffnen')
+        : h('button', { class: 'btn', onclick: () => { sheet.remove(); go('tool/borrow/' + c.id); } }, icon('plus'), 'Wieder leihen'),
+      c.phone ? h('a', { class: 'btn ghost', href: 'tel:' + c.phone.replace(/[^\d+]/g, ''), onclick: () => sheet.remove() }, icon('phone'), c.owner + ' anrufen') : null,
+      now ? null : h('button', { class: 'btn ghost danger-text', onclick: async () => {
+        if (!confirm('„' + c.name + '“ von ' + c.owner + ' aus dem Leihkatalog löschen?')) return;
+        await remove('borrowcat', c.id); sheet.remove(); render();
+      } }, 'Aus dem Katalog löschen'),
+      h('button', { class: 'btn ghost', onclick: () => sheet.remove() }, 'Schließen')));
+  document.body.append(sheet);
+}
+// Leihkatalog-Eintrag anlegen oder auffrischen (gleiches Werkzeug vom gleichen Besitzer = ein Eintrag)
+async function upsertBorrowCat(tool, b, isNewBorrow) {
+  const key = x => (x || '').trim().toLowerCase();
+  let c = (b.catId && byId('borrowcat', b.catId)) || data.borrowcat.find(x => key(x.name) === key(tool.name) && key(x.owner) === key(b.owner));
+  c = c ? { ...c } : { id: newId(), times: [] };
+  Object.assign(c, { name: tool.name, owner: b.owner, phone: b.phone || c.phone || '', note: tool.note || '', icon: tool.icon || null });
+  const times = (c.times || []).slice();
+  if (isNewBorrow) times.push({ since: b.since, due: b.due || '', returned: '' });
+  else if (times.length && !times[times.length - 1].returned) times[times.length - 1] = { ...times[times.length - 1], since: b.since, due: b.due || '' };
+  c.times = times;
+  await save('borrowcat', c);
+  return c.id;
+}
+
+function viewToolForm(id, borrowFrom) {
   const t = id ? byId('tools', id) : null;
   const name = h('input', { required: true, value: t ? t.name : '', placeholder: 'z. B. Kettensäge Stihl MS 400' });
   const note = h('textarea', { rows: 3, value: t ? t.note || '' : '', placeholder: 'z. B. Seriennummer, Zubehör, Akku-Anzahl' });
+  const cat = typeof borrowFrom === 'string' ? byId('borrowcat', borrowFrom) : null;
+  if (cat) { name.value = cat.name; note.value = cat.note || ''; }
+  const B = (t && t.borrowed) || (cat ? { owner: cat.owner, phone: cat.phone } : {});
+  let borrowed = !!(t ? t.borrowed : borrowFrom);
+  const bOwner = h('input', { value: B.owner || '', placeholder: 'Wem gehört es? z. B. Firma Schmitt' });
+  const bPhone = h('input', { type: 'tel', inputmode: 'tel', value: B.phone || '', placeholder: 'optional' });
+  const bSince = h('input', { type: 'date', value: (t && t.borrowed && B.since) || todayISO() });
+  const bDue = h('input', { type: 'date', value: (t && t.borrowed && B.due) || '' });
+  const bBox = h('div', {}, field('Besitzer *', bOwner), field('Telefon', bPhone), h('div', { class: 'row2' }, field('Geliehen am', bSince), field('Zurückgeben bis', bDue)));
+  const bSw = h('button', { type: 'button', class: 'switch', 'aria-label': 'Geliehen' });
+  const syncB = () => { bSw.classList.toggle('on', borrowed); bBox.hidden = !borrowed; };
+  bSw.addEventListener('click', () => { borrowed = !borrowed; syncB(); if (borrowed && !bOwner.value) bOwner.focus(); });
+  syncB();
+  if (cat) chosenFromCat = cat.icon || null;
   // Bild: Foto wird nur kurz auf dem Handy verarbeitet und dann verworfen, gespeichert wird nur die Zeichnung
   let chosen = t ? t.icon || null : null;
+  if (chosenFromCat !== undefined) { chosen = chosenFromCat; chosenFromCat = undefined; }
   let sketches = [];
   const preview = h('div', { class: 'pic-preview' });
   const choices = h('div', { class: 'pic-choices' });
@@ -100,6 +193,8 @@ function viewToolForm(id) {
   draw();
   const form = h('form', { class: 'form' },
     formCard('Werkzeug', 'tool', field('Name *', name), field('Notiz', note)),
+    t && t.loan ? null : h('div', { class: 'form-card' + (borrowed ? ' borrow-card' : '') },
+      h('div', { class: 'toggle' }, h('span', { class: 'big-toggle' }, 'Geliehen (gehört jemand anderem)'), bSw), bBox),
     formCard('Bild', 'edit', preview,
       h('button', { type: 'button', class: 'btn ghost', onclick: () => file.click() }, icon('cam'), 'Foto aufnehmen oder auswählen'),
       status, file, choices,
@@ -108,18 +203,31 @@ function viewToolForm(id) {
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
     if (!name.value.trim()) return name.focus();
-    const obj = t ? { ...t } : { id: newId(), siteId: null, loan: null, history: [{ date: todayISO(), text: 'Angelegt, in der Werkstatt' }] };
+    if (borrowed && !bOwner.value.trim()) { toast('Bitte eintragen, wem es gehört'); return bOwner.focus(); }
+    const obj = t ? { ...t } : { id: newId(), siteId: null, loan: null, history: [] };
     Object.assign(obj, { name: name.value.trim(), note: note.value.trim(), icon: chosen });
+    if (borrowed) {
+      const b = { owner: bOwner.value.trim(), phone: bPhone.value.trim(), since: bSince.value || todayISO(), due: bDue.value, catId: t && t.borrowed ? t.borrowed.catId : (cat ? cat.id : null) };
+      const isNew = !(t && t.borrowed);
+      b.catId = await upsertBorrowCat(obj, b, isNew);
+      obj.borrowed = b; obj.loan = null;
+      if (isNew) obj.history = [...(obj.history || []), { date: b.since, text: 'Geliehen von ' + b.owner }];
+    } else {
+      if (t && t.borrowed) obj.history = [...(obj.history || []), { date: todayISO(), text: 'Gehört jetzt mir' }];
+      obj.borrowed = null;
+    }
+    if (!t && !borrowed) obj.history = [{ date: todayISO(), text: 'Angelegt, in der Werkstatt' }];
     await save('tools', obj);
     toast('Gespeichert');
     if (t) back(); else go('tool/' + obj.id, true);
   });
-  formPage(t ? 'Werkzeug bearbeiten' : 'Neues Werkzeug', form, t ? async () => {
+  formPage(t ? 'Werkzeug bearbeiten' : borrowFrom ? 'Geliehenes Werkzeug' : 'Neues Werkzeug', form, t ? async () => {
     if (!confirm('„' + t.name + '“ wirklich löschen?')) return;
     await remove('tools', t.id); toast('Gelöscht'); history.go(-2);
   } : null);
-  if (!t) name.focus();
+  if (!t && !cat) name.focus();
 }
+let chosenFromCat;
 
 async function moveTool(t, siteId, text) {
   const c = { ...t, siteId, loan: null, history: [...(t.history || []), { date: todayISO(), text }] };
@@ -133,8 +241,31 @@ function viewTool(id) {
   const pl = toolPlace(t);
   const main = h('main');
   app.append(topbar(t.name, { back: true, right: h('button', { class: 'text-btn', onclick: () => go('tool/' + id + '/edit') }, 'Bearbeiten') }), main);
-  main.append(h('div', { class: 'big-place ' + pl.cls }, h('span', { class: 'tool-pic big ' + pl.cls }, toolVisual(t)), h('div', {}, h('div', { class: 'l' }, 'Wo ist es?'), h('div', { class: 'n' }, pl.text))));
+  const bi = borrowInfo(t);
+  main.append(h('div', { class: 'big-place ' + pl.cls }, h('span', { class: 'tool-pic big ' + (bi ? 'p-borrowed' : pl.cls) }, toolVisual(t)), h('div', {}, h('div', { class: 'l' }, 'Wo ist es?'), h('div', { class: 'n' }, pl.text))));
   if (t.note) main.append(h('p', { class: 'small mt' }, t.note));
+  if (t.borrowed) {
+    const b = t.borrowed;
+    const rows = [h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('user')),
+        h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Gehört'), h('div', { class: 'val' }, b.owner)),
+        b.phone ? h('a', { class: 'pill', href: 'tel:' + b.phone.replace(/[^\d+]/g, '') }, icon('phone'), 'Anrufen') : null),
+      h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('cal')),
+        h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Geliehen am'), h('div', { class: 'val' }, fmtDate(b.since)))),
+      h('div', { class: 'item' + (bi.late ? ' late' : '') }, h('span', { class: 'ico' }, icon('clock')),
+        h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Zurückgeben bis'), h('div', { class: 'val' }, b.due ? fmtDate(b.due) + (bi.late ? ' (überfällig)' : '') : 'nicht festgelegt')))];
+    main.append(h('div', { class: 'section-title borrow-title' }, 'Geliehen, gehört nicht mir'), h('div', { class: 'box borrow-box' }, rows),
+      h('button', { class: 'btn mt', onclick: async () => {
+        if (!confirm('„' + t.name + '“ an ' + b.owner + ' zurückgegeben? Es bleibt im Leihkatalog, falls du es wieder brauchst.')) return;
+        const c = b.catId && byId('borrowcat', b.catId);
+        if (c) {
+          const times = (c.times || []).slice();
+          if (times.length && !times[times.length - 1].returned) times[times.length - 1] = { ...times[times.length - 1], returned: todayISO() };
+          await save('borrowcat', { ...c, times });
+        }
+        await remove('tools', t.id);
+        toast('Zurückgegeben, steht im Leihkatalog'); go('werkstatt/geliehen', true);
+      } }, icon('check'), 'Zurückgegeben'));
+  }
 
   if (t.loan) {
     const L = t.loan;
@@ -154,7 +285,7 @@ function viewTool(id) {
         await save('tools', c); toast('Zurück in der Werkstatt'); render();
       } }, icon('check'), 'Zurückbekommen'));
   } else {
-    main.append(h('button', { class: 'btn mt', onclick: () => go('tool/' + id + '/lend') }, icon('user'), 'Verleihen'));
+    if (!t.borrowed) main.append(h('button', { class: 'btn mt', onclick: () => go('tool/' + id + '/lend') }, icon('user'), 'Verleihen'));
     main.append(h('div', { class: 'section-title' }, 'Wohin bringen?'));
     const opts = [[null, 'Werkstatt'], ...data.sites.slice().sort((a, b) => a.name.localeCompare(b.name, 'de')).map(s => [s.id, s.name])];
     main.append(h('div', { class: 'chips' }, opts.map(([sid, label]) =>

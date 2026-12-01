@@ -4,13 +4,13 @@
 
 // ====================== Datenbank ======================
 const DB_NAME = 'baustellen';
-const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog', 'tools', 'events', 'invoices', 'plans', 'files'];
+const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog', 'tools', 'events', 'invoices', 'plans', 'borrowcat', 'files'];
 let db;
 const data = { sites: [], times: [], reports: [], materials: [], payments: [], catalog: [], tools: [], events: [], invoices: [], files: [] };
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 7);
+    const req = indexedDB.open(DB_NAME, 8);
     req.onupgradeneeded = () => {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' });
     };
@@ -196,6 +196,7 @@ function render() {
   if (a === 'werkstatt') return viewWerkstatt(b);
   if (a === 'kalender') return viewKalender();
   if (a === 'tool' && b === 'new') return viewToolForm(null);
+  if (a === 'tool' && b === 'borrow') return viewToolForm(null, c || true);
   if (a === 'tool' && b) return c === 'edit' ? viewToolForm(b) : c === 'lend' ? viewLend(b) : viewTool(b);
   if (a === 'event' && b === 'new') return viewEventForm(null, c);
   if (a === 'event' && b) return viewEventForm(b);
@@ -1030,7 +1031,8 @@ const FIELDS = {
   reports: { siteId: 's', date: 's', text: 's' },
   materials: { siteId: 's', cat: 's', name: 's', spec: 's', qty: 's', unit: 's', note: 's', done: 'b' },
   catalog: { cat: 's', name: 's', spec: 's', unit: 's' },
-  tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', history: 'j', icon: 'j' },
+  tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', borrowed: 'j', history: 'j', icon: 'j' },
+  borrowcat: { name: 's', owner: 's', phone: 's', note: 's', icon: 'j', times: 'j' },
   invoices: { siteId: 's', supplier: 's', number: 's', date: 's', amount: 'nn', due: 's', category: 's', note: 's', paidDate: 's', fileId: 'nn_s', deliveryIds: 'j' },
   plans: { siteId: 's', name: 's', date: 's', note: 's', fileId: 'nn_s' },
   events: { type: 's', title: 's', date: 's', time: 's', siteId: 'nn_s', note: 's' },
@@ -1066,7 +1068,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '17';
+const APP_VERSION = '18';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'plaene.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {
