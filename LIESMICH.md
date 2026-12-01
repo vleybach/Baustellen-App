@@ -22,3 +22,6 @@ index.html, style.css, app.js, sw.js (Offline-Betrieb), manifest.webmanifest (In
 - **Werkstatt:** alle Werkzeuge, Suche, Reiter „Verliehen“, Werkzeug einer Baustelle zuordnen oder verleihen.
 - **Kalender:** Termine, Deadlines, Lieferungen. Einzelne Termine lassen sich per Link in Google Kalender eintragen, alle zusammen als .ics-Datei exportieren.
 - **Wetter:** freiwillig. Dafür wird nur der gewählte Ort an den Wetterdienst Open-Meteo geschickt, keine anderen Daten.
+
+## Rechnungen
+Pro Baustelle können Rechnungen als PDF oder Foto abgelegt werden. Die App liest Firma, Datum, Betrag, Nummer, Fälligkeit und ggf. Zahlungsvermerk direkt auf dem Handy aus (pdf.js und Tesseract, im Ordner `vendor/`, beide Apache-2.0-Lizenz). Es wird nichts verschickt.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' data: https://api.open-meteo.com https://geocoding-api.open-meteo.com; manifest-src 'self'">
 <meta name="referrer" content="no-referrer">
 <title>Baustelle</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -18,5 +18,6 @@
 <script src="catalog.js"></script>
 <script src="app.js"></script>
 <script src="extra.js"></script>
+<script src="rechnungen.js"></script>
 </body>
 </html>

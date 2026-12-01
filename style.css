@@ -292,3 +292,17 @@ a.btn { text-decoration: none; }
 .pic-opt .tool-pic { width: 56px; height: 56px; }
 .pic-opt.on { border-color: #111; color: #111; font-weight: 600; }
 .pic-choices .section-title { margin-top: 14px; }
+
+/* Rechnungen */
+.inv-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--surface); }
+.inv-ico.paid { background: #111; color: #fff; }
+.inv-ico.late { background: #fdecea; color: var(--danger); }
+.inv-st { font-size: .82rem; margin-top: 4px; font-weight: 600; }
+.inv-st.paid { color: #111; }
+.inv-st.open { color: #b45309; }
+.inv-st.late { color: var(--danger); }
+.stat.warnbox { background: #fdecea; }
+.doc-prev { display: flex; flex-direction: column; gap: 8px; }
+.doc-prev img, .doc-prev canvas { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.big-toggle { font-weight: 700; font-size: 1.05rem; }
+.seg.seg3 { grid-template-columns: 1fr 1fr 1fr; }
