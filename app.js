@@ -330,7 +330,7 @@ function siteHome(s, main) {
     h('button', { class: 'btn danger mt', onclick: async () => {
       if (!confirm('Baustelle „' + s.name + '“ mit allen Arbeitszeiten, Zahlungen, Rechnungen und Materialien wirklich löschen?')) return;
       for (const st of ['times', 'reports', 'materials', 'payments']) for (const x of forSite(st, s.id)) await remove(st, x.id);
-      for (const inv of forSite('invoices', s.id)) { if (inv.fileId) await remove('files', inv.fileId); await remove('invoices', inv.id); }
+      for (const inv of forSite('invoices', s.id)) { for (const fid of [inv.fileId, ...(inv.deliveryIds || [])]) if (fid) await remove('files', fid); await remove('invoices', inv.id); }
       for (const t of data.tools.filter(t => t.siteId === s.id)) await save('tools', { ...t, siteId: null });
       for (const ev of data.events.filter(ev => ev.siteId === s.id)) await save('events', { ...ev, siteId: null });
       await remove('sites', s.id);
@@ -973,7 +973,7 @@ const FIELDS = {
   materials: { siteId: 's', cat: 's', name: 's', spec: 's', qty: 's', unit: 's', note: 's', done: 'b' },
   catalog: { cat: 's', name: 's', spec: 's', unit: 's' },
   tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', history: 'j', icon: 'j' },
-  invoices: { siteId: 's', supplier: 's', number: 's', date: 's', amount: 'nn', due: 's', category: 's', note: 's', paidDate: 's', fileId: 'nn_s' },
+  invoices: { siteId: 's', supplier: 's', number: 's', date: 's', amount: 'nn', due: 's', category: 's', note: 's', paidDate: 's', fileId: 'nn_s', deliveryIds: 'j' },
   events: { type: 's', title: 's', date: 's', time: 's', siteId: 'nn_s', note: 's' },
 };
 async function importData(file) {
@@ -1006,7 +1006,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '11';
+const APP_VERSION = '12';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {

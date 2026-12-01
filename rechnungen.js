@@ -200,7 +200,8 @@ function tabInvoices(s, main) {
       h('span', { class: 'inv-ico ' + st.cls }, icon(inv.fileId && (byId('files', inv.fileId) || {}).mime === 'application/pdf' ? 'doc' : 'cam')),
       h('div', { class: 'txt' },
         h('div', { class: 'date-row' }, h('span', { class: 'date' }, inv.supplier || 'Rechnung'), h('span', { class: 'hrs' }, inv.amount != null ? fmtMoney(inv.amount) : '–')),
-        h('div', { class: 'det' }, [inv.date ? fmtDate(inv.date) : null, inv.number ? 'Nr. ' + inv.number : null, inv.category].filter(Boolean).join(' · ')),
+        h('div', { class: 'det' }, [inv.date ? fmtDate(inv.date) : null, inv.number ? 'Nr. ' + inv.number : null, inv.category,
+          (inv.deliveryIds || []).length ? (inv.deliveryIds.length === 1 ? '1 Lieferschein' : inv.deliveryIds.length + ' Lieferscheine') : null].filter(Boolean).join(' · ')),
         h('div', { class: 'inv-st ' + st.cls }, st.text))));
   }
   const file = h('input', { type: 'file', accept: 'application/pdf,image/*', hidden: true });
@@ -284,12 +285,13 @@ function viewInvoice(siteId, id) {
   if (inv) {
     fill(inv);
     status.hidden = true;
+    docBox.append(deliverySection(inv));
     const f = inv.fileId && byId('files', inv.fileId);
     if (f) docBox.append(h('div', { class: 'section-title' }, 'Dokument'), docPreview(f.blob, f.mime),
       h('a', { class: 'btn ghost mt', href: URL.createObjectURL(f.blob), download: f.name || 'rechnung' }, icon('doc'), 'Dokument speichern / öffnen'));
     docBox.append(h('button', { class: 'btn danger mt', type: 'button', onclick: async () => {
-      if (!confirm('Rechnung mit Dokument löschen?')) return;
-      if (inv.fileId) await remove('files', inv.fileId);
+      if (!confirm('Rechnung' + ((inv.deliveryIds || []).length ? ' mit Lieferscheinen' : '') + ' mit Dokument löschen?')) return;
+      for (const fid of [inv.fileId, ...(inv.deliveryIds || [])]) if (fid) await remove('files', fid);
       await remove('invoices', inv.id); toast('Gelöscht'); back();
     } }, icon('trash'), 'Rechnung löschen'));
     return;
@@ -317,4 +319,51 @@ function viewInvoice(siteId, id) {
     status.append(h('div', { class: 'l' }, 'Das Dokument konnte nicht gelesen werden. Bitte die Werte von Hand eintragen.'));
     form.hidden = false;
   });
+}
+
+// ---------- Lieferscheine zu einer Rechnung ----------
+async function storeDocument(file) {
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  if (isPdf) return { mime: 'application/pdf', name: file.name, blob: file.slice(0, file.size, 'application/pdf') };
+  const img = await loadImage(file);
+  return { mime: 'image/jpeg', name: file.name || 'Lieferschein.jpg', blob: await toBlob(canvasFromImage(img, 1800), 'image/jpeg', 0.82) };
+}
+function deliverySection(inv) {
+  const ids = (inv.deliveryIds || []).filter(id => byId('files', id));
+  const box = h('div');
+  box.append(h('div', { class: 'section-title' }, 'Lieferscheine (' + ids.length + ')'));
+  if (ids.length) box.append(h('div', { class: 'box' }, ids.map((fid, i) => {
+    const f = byId('files', fid);
+    const prev = h('div', { class: 'deliv-prev', hidden: true });
+    let shown = false;
+    return h('div', { class: 'deliv' },
+      h('div', { class: 'mat tap', onclick: () => {
+        shown = !shown; prev.hidden = !shown;
+        if (shown && !prev.childNodes.length) prev.append(docPreview(f.blob, f.mime));
+      } },
+        h('span', { class: 'inv-ico' }, icon(f.mime === 'application/pdf' ? 'doc' : 'cam')),
+        h('div', { class: 'txt' }, h('div', { class: 'name' }, 'Lieferschein ' + (i + 1)), h('div', { class: 'qty' }, 'hinzugefügt ' + fmtDate(isoOf(new Date(f.created))) + ' · antippen zum Ansehen')),
+        h('button', { class: 'icon-btn', 'aria-label': 'Lieferschein löschen', onclick: async ev => {
+          ev.stopPropagation();
+          if (!confirm('Lieferschein ' + (i + 1) + ' löschen?')) return;
+          await remove('files', fid);
+          await save('invoices', { ...inv, deliveryIds: (inv.deliveryIds || []).filter(x => x !== fid) });
+          toast('Lieferschein gelöscht'); render();
+        } }, icon('trash'))),
+      prev);
+  })));
+  const file = h('input', { type: 'file', accept: 'application/pdf,image/*', hidden: true });
+  file.addEventListener('change', async () => {
+    const fl = file.files[0]; file.value = '';
+    if (!fl) return;
+    toast('Speichere Lieferschein …');
+    try {
+      const d = await storeDocument(fl);
+      const rec = await save('files', { id: newId(), ...d });
+      await save('invoices', { ...byId('invoices', inv.id), deliveryIds: [...(inv.deliveryIds || []), rec.id] });
+      toast('Lieferschein hinzugefügt'); render();
+    } catch (e) { toast('Datei konnte nicht gelesen werden'); }
+  });
+  box.append(file, h('button', { class: 'btn ghost mt', type: 'button', onclick: () => file.click() }, icon('plus'), 'Lieferschein hinzufügen (PDF oder Foto)'));
+  return box;
 }

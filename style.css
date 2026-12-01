@@ -306,3 +306,7 @@ a.btn { text-decoration: none; }
 .doc-prev img, .doc-prev canvas { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 .big-toggle { font-weight: 700; font-size: 1.05rem; }
 .seg.seg3 { grid-template-columns: 1fr 1fr 1fr; }
+.deliv { border-top: 1px solid var(--border); }
+.deliv:first-child { border-top: 0; }
+.deliv .mat { border-top: 0; }
+.deliv-prev { padding: 0 12px 12px; }
