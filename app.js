@@ -264,6 +264,7 @@ function viewList() {
   app.append(
     topbar('Baustellen', { big: true, right: h('div', { class: 'top-actions' },
       h('button', { class: 'icon-btn', 'aria-label': 'App aktualisieren', onclick: updateApp }, icon('refresh')),
+      h('button', { class: 'icon-btn', 'aria-label': 'Mein Konto', onclick: () => openLetterhead() }, icon('user')),
       h('button', { class: 'icon-btn', 'aria-label': 'Menü', onclick: openMenu }, icon('more'))) }),
     h('main', {},
       data.sites.length > 6 ? h('div', { class: 'search' }, icon('search'), search) : null,
@@ -951,7 +952,7 @@ async function openMenu() {
       h('p', { class: 'small' }, 'Alle Daten liegen nur auf diesem Handy. Mach ab und zu eine Sicherung, damit nichts verloren geht, wenn das Handy kaputt geht. ' + info),
       h('button', { class: 'btn', onclick: exportData }, 'Sicherung speichern'),
       h('button', { class: 'btn ghost', onclick: () => fileInput.click() }, 'Sicherung einlesen'),
-      h('button', { class: 'btn ghost', onclick: () => { sheet.remove(); openLetterhead(); } }, icon('mail'), 'Briefkopf für Mails'),
+      h('button', { class: 'btn ghost', onclick: () => { sheet.remove(); openLetterhead(); } }, icon('user'), 'Mein Konto'),
       h('button', { class: 'btn ghost', onclick: () => sheet.remove() }, 'Schließen'),
       fileInput));
   fileInput.addEventListener('change', async () => {
@@ -960,19 +961,19 @@ async function openMenu() {
   });
   document.body.append(sheet);
 }
-// ====================== Briefkopf für Mails (nur auf diesem Handy gespeichert) ======================
+// ====================== Mein Konto: Absender für Mails (nur auf diesem Handy gespeichert) ======================
 const LH_KEY = 'briefkopf';
 function getLetterhead() {
-  try { const o = JSON.parse(localStorage.getItem(LH_KEY)); return o && typeof o === 'object' ? { name: String(o.name || ''), phone: String(o.phone || ''), email: String(o.email || '') } : null; } catch (e) { return null; }
+  try { const o = JSON.parse(localStorage.getItem(LH_KEY)); return o && typeof o === 'object' ? { name: String(o.name || ''), company: String(o.company || ''), phone: String(o.phone || ''), email: String(o.email || '') } : null; } catch (e) { return null; }
 }
 function setLetterhead(o) {
-  const v = { name: String(o.name || '').trim(), phone: String(o.phone || '').trim(), email: String(o.email || '').trim() };
-  if (v.name || v.phone || v.email) localStorage.setItem(LH_KEY, JSON.stringify(v)); else localStorage.setItem(LH_KEY, JSON.stringify({}));
+  const v = { name: String(o.name || '').trim(), company: String(o.company || '').trim(), phone: String(o.phone || '').trim(), email: String(o.email || '').trim() };
+  localStorage.setItem(LH_KEY, JSON.stringify(v));
 }
 function letterheadText() {
   const o = getLetterhead();
   if (!o) return '';
-  const lines = [o.name, o.phone && 'Tel. ' + o.phone, o.email].filter(Boolean);
+  const lines = [o.name, o.company, o.phone && 'Tel. ' + o.phone, o.email].filter(Boolean);
   return lines.length ? lines.join('\n') + '\n\n' : '';
 }
 // Öffnet die Einstellung. Gibt ein Promise zurück, das nach Speichern/Abbrechen erfüllt ist.
@@ -980,18 +981,20 @@ function openLetterhead(firstTime) {
   return new Promise(done => {
     const o = getLetterhead() || {};
     const name = h('input', { type: 'text', value: o.name || '', autocomplete: 'name', placeholder: 'Vor- und Nachname' });
+    const company = h('input', { type: 'text', value: o.company || '', autocomplete: 'organization', placeholder: 'Firma (wenn vorhanden)' });
     const phone = h('input', { type: 'tel', value: o.phone || '', autocomplete: 'tel', placeholder: 'Telefonnummer' });
     const email = h('input', { type: 'email', value: o.email || '', autocomplete: 'email', placeholder: 'E-Mail-Adresse' });
     const close = () => { sheet.remove(); done(); };
     const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) close(); } },
       h('div', { class: 'sheet-inner' },
-        h('h3', {}, 'Briefkopf für Mails'),
-        h('p', { class: 'small' }, (firstTime ? 'Einmal einrichten: ' : '') + 'Das steht oben in jeder Rechnungs-Mail. Wird nur auf diesem Handy gespeichert.'),
+        h('h3', {}, firstTime ? 'Willkommen! Wer nutzt die App?' : 'Mein Konto'),
+        h('p', { class: 'small' }, 'Deine Daten als Absender. Sie stehen oben in jeder Rechnungs-Mail. Sie bleiben nur auf diesem Handy und lassen sich jederzeit oben über das Personen-Symbol ändern.'),
         h('label', { class: 'field' }, h('span', {}, 'Name'), name),
+        h('label', { class: 'field' }, h('span', {}, 'Firma'), company),
         h('label', { class: 'field' }, h('span', {}, 'Telefon'), phone),
         h('label', { class: 'field' }, h('span', {}, 'E-Mail'), email),
-        h('button', { class: 'btn', onclick: () => { setLetterhead({ name: name.value, phone: phone.value, email: email.value }); toast('Briefkopf gespeichert'); close(); } }, 'Speichern'),
-        h('button', { class: 'btn ghost', onclick: () => { if (firstTime && !getLetterhead()) setLetterhead({}); close(); } }, firstTime ? 'Ohne Briefkopf weiter' : 'Abbrechen')));
+        h('button', { class: 'btn', onclick: () => { setLetterhead({ name: name.value, company: company.value, phone: phone.value, email: email.value }); toast('Gespeichert'); close(); } }, 'Speichern'),
+        h('button', { class: 'btn ghost', onclick: () => { if (firstTime && !getLetterhead()) setLetterhead({}); close(); } }, firstTime ? 'Später' : 'Abbrechen')));
     document.body.append(sheet);
     if (!o.name) name.focus();
   });
@@ -1104,6 +1107,7 @@ async function mergeReports() {
   await fixToolPlaces();
   history.replaceState({ depth: 0 }, '', location.hash || '#');
   render();
+  if (localStorage.getItem(LH_KEY) == null) openLetterhead(true);
   if (sessionStorage.getItem('updated')) { sessionStorage.removeItem('updated'); toast('Aktualisiert (Version ' + APP_VERSION + ')'); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
