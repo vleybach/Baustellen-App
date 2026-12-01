@@ -4,13 +4,13 @@
 
 // ====================== Datenbank ======================
 const DB_NAME = 'baustellen';
-const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog', 'tools', 'events', 'invoices', 'files'];
+const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog', 'tools', 'events', 'invoices', 'plans', 'files'];
 let db;
 const data = { sites: [], times: [], reports: [], materials: [], payments: [], catalog: [], tools: [], events: [], invoices: [], files: [] };
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 6);
+    const req = indexedDB.open(DB_NAME, 7);
     req.onupgradeneeded = () => {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' });
     };
@@ -87,6 +87,7 @@ const ICONS = {
   euro: '<path d="M17 6.5A7 7 0 007 12a7 7 0 0010 5.5"/><path d="M4 10h9M4 14h9"/>',
   tool: '<path d="M14.7 6.3a4 4 0 005 5L13 18a2.1 2.1 0 01-3-3z"/><path d="M14.7 6.3L12 3.6 9.5 6l2.7 2.7"/><path d="M3 21l6-6"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  plan: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
@@ -209,6 +210,7 @@ function render() {
     if (c === 'material' && d) return viewMaterialForm(b, d);
     if (c === 'toolpick') return viewToolPick(b);
     if (c === 'invoice' && d) return viewInvoice(b, d);
+    if (c === 'plan' && d) return viewPlan(b, d);
     if (c === 'cat' && !d) return viewCatalogRoot(b);
     if (c === 'cat' && d === 'eigene') return parts[4] ? viewCustomQty(b, parts[4]) : viewCustomList(b);
     if (c === 'cat' && d) return viewCatalogStep(b, d, parts[4] || '');
@@ -279,6 +281,7 @@ const FUNCS = [
   ['zeiten', 'Arbeitszeit', 'clock'],
   ['kosten', 'Kosten', 'euro'],
   ['rechnungen', 'Rechnungen', 'doc'],
+  ['plaene', 'Pläne', 'plan'],
   ['material', 'Materialliste', 'box'],
   ['werkzeug', 'Werkzeug', 'tool'],
 ];
@@ -294,7 +297,7 @@ function viewSite(id, sub) {
   app.append(h('header', { class: 'topbar' },
     h('button', { class: 'icon-btn', 'aria-label': 'Zurück', onclick: back }, icon('back')),
     h('div', { class: 'ttl' }, h('h1', {}, f[1]), h('div', { class: 'tsite' }, s.name))), main);
-  ({ zeiten: tabTimes, kosten: tabCosts, material: tabMaterial, werkzeug: tabTools, rechnungen: tabInvoices })[sub](s, main);
+  ({ zeiten: tabTimes, kosten: tabCosts, material: tabMaterial, werkzeug: tabTools, rechnungen: tabInvoices, plaene: tabPlans })[sub](s, main);
 }
 
 function siteHome(s, main) {
@@ -317,7 +320,7 @@ function siteHome(s, main) {
   const mins = forSite('times', s.id).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
   const openMat = forSite('materials', s.id).filter(m => !m.done).length;
   const money = siteMoney(s.id);
-  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', kosten: s.rate != null ? fmtMoney(money.open) + ' offen' : 'Stundensatz fehlt', material: openMat + ' offen', rechnungen: (n => n ? n + ' offen' : forSite('invoices', s.id).length + ' gesamt')(forSite('invoices', s.id).filter(i => !i.paidDate).length), werkzeug: data.tools.filter(t => t.siteId === s.id && !t.loan).length + ' hier' };
+  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', kosten: s.rate != null ? fmtMoney(money.open) + ' offen' : 'Stundensatz fehlt', material: openMat + ' offen', rechnungen: (n => n ? n + ' offen' : forSite('invoices', s.id).length + ' gesamt')(forSite('invoices', s.id).filter(i => !i.paidDate).length), werkzeug: data.tools.filter(t => t.siteId === s.id && !t.loan).length + ' hier', plaene: forSite('plans', s.id).length + ' gespeichert' };
 
   main.append(
     h('div', { class: 'site-head' }, h('span', { class: 'circle' }, kindIcon(s.kind)),
@@ -333,8 +336,9 @@ function siteHome(s, main) {
       h('button', { class: 'func', onclick: () => go('site/' + s.id + '/' + key) },
         h('span', { class: 'fico' }, icon(ic)), h('span', { class: 'flbl' }, label), h('span', { class: 'fsub' }, subText[key])))),
     h('button', { class: 'btn danger mt', onclick: async () => {
-      if (!confirm('Baustelle „' + s.name + '“ mit allen Arbeitszeiten, Zahlungen, Rechnungen und Materialien wirklich löschen?')) return;
+      if (!confirm('Baustelle „' + s.name + '“ mit allen Arbeitszeiten, Zahlungen, Rechnungen, Plänen und Materialien wirklich löschen?')) return;
       for (const st of ['times', 'reports', 'materials', 'payments']) for (const x of forSite(st, s.id)) await remove(st, x.id);
+      for (const pl of forSite('plans', s.id)) { if (pl.fileId) await remove('files', pl.fileId); await remove('plans', pl.id); }
       for (const inv of forSite('invoices', s.id)) { for (const fid of [inv.fileId, ...(inv.deliveryIds || [])]) if (fid) await remove('files', fid); await remove('invoices', inv.id); }
       for (const t of data.tools.filter(t => t.siteId === s.id)) await save('tools', { ...t, siteId: null });
       for (const ev of data.events.filter(ev => ev.siteId === s.id)) await save('events', { ...ev, siteId: null });
@@ -1028,6 +1032,7 @@ const FIELDS = {
   catalog: { cat: 's', name: 's', spec: 's', unit: 's' },
   tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', history: 'j', icon: 'j' },
   invoices: { siteId: 's', supplier: 's', number: 's', date: 's', amount: 'nn', due: 's', category: 's', note: 's', paidDate: 's', fileId: 'nn_s', deliveryIds: 'j' },
+  plans: { siteId: 's', name: 's', date: 's', note: 's', fileId: 'nn_s' },
   events: { type: 's', title: 's', date: 's', time: 's', siteId: 'nn_s', note: 's' },
 };
 async function importData(file) {
@@ -1061,8 +1066,8 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '16';
-const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'sw.js', 'manifest.webmanifest',
+const APP_VERSION = '17';
+const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'plaene.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {
   toast('Wird aktualisiert …');
