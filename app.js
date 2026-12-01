@@ -951,6 +951,7 @@ async function openMenu() {
       h('p', { class: 'small' }, 'Alle Daten liegen nur auf diesem Handy. Mach ab und zu eine Sicherung, damit nichts verloren geht, wenn das Handy kaputt geht. ' + info),
       h('button', { class: 'btn', onclick: exportData }, 'Sicherung speichern'),
       h('button', { class: 'btn ghost', onclick: () => fileInput.click() }, 'Sicherung einlesen'),
+      h('button', { class: 'btn ghost', onclick: () => { sheet.remove(); openLetterhead(); } }, icon('mail'), 'Briefkopf für Mails'),
       h('button', { class: 'btn ghost', onclick: () => sheet.remove() }, 'Schließen'),
       fileInput));
   fileInput.addEventListener('change', async () => {
@@ -958,6 +959,42 @@ async function openMenu() {
     if (f) { await importData(f); sheet.remove(); render(); }
   });
   document.body.append(sheet);
+}
+// ====================== Briefkopf für Mails (nur auf diesem Handy gespeichert) ======================
+const LH_KEY = 'briefkopf';
+function getLetterhead() {
+  try { const o = JSON.parse(localStorage.getItem(LH_KEY)); return o && typeof o === 'object' ? { name: String(o.name || ''), phone: String(o.phone || ''), email: String(o.email || '') } : null; } catch (e) { return null; }
+}
+function setLetterhead(o) {
+  const v = { name: String(o.name || '').trim(), phone: String(o.phone || '').trim(), email: String(o.email || '').trim() };
+  if (v.name || v.phone || v.email) localStorage.setItem(LH_KEY, JSON.stringify(v)); else localStorage.setItem(LH_KEY, JSON.stringify({}));
+}
+function letterheadText() {
+  const o = getLetterhead();
+  if (!o) return '';
+  const lines = [o.name, o.phone && 'Tel. ' + o.phone, o.email].filter(Boolean);
+  return lines.length ? lines.join('\n') + '\n\n' : '';
+}
+// Öffnet die Einstellung. Gibt ein Promise zurück, das nach Speichern/Abbrechen erfüllt ist.
+function openLetterhead(firstTime) {
+  return new Promise(done => {
+    const o = getLetterhead() || {};
+    const name = h('input', { type: 'text', value: o.name || '', autocomplete: 'name', placeholder: 'Vor- und Nachname' });
+    const phone = h('input', { type: 'tel', value: o.phone || '', autocomplete: 'tel', placeholder: 'Telefonnummer' });
+    const email = h('input', { type: 'email', value: o.email || '', autocomplete: 'email', placeholder: 'E-Mail-Adresse' });
+    const close = () => { sheet.remove(); done(); };
+    const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) close(); } },
+      h('div', { class: 'sheet-inner' },
+        h('h3', {}, 'Briefkopf für Mails'),
+        h('p', { class: 'small' }, (firstTime ? 'Einmal einrichten: ' : '') + 'Das steht oben in jeder Rechnungs-Mail. Wird nur auf diesem Handy gespeichert.'),
+        h('label', { class: 'field' }, h('span', {}, 'Name'), name),
+        h('label', { class: 'field' }, h('span', {}, 'Telefon'), phone),
+        h('label', { class: 'field' }, h('span', {}, 'E-Mail'), email),
+        h('button', { class: 'btn', onclick: () => { setLetterhead({ name: name.value, phone: phone.value, email: email.value }); toast('Briefkopf gespeichert'); close(); } }, 'Speichern'),
+        h('button', { class: 'btn ghost', onclick: () => { if (firstTime && !getLetterhead()) setLetterhead({}); close(); } }, firstTime ? 'Ohne Briefkopf weiter' : 'Abbrechen')));
+    document.body.append(sheet);
+    if (!o.name) name.focus();
+  });
 }
 // In der Android-App gibt es eine Brücke für Mail, Teilen und Speichern
 const NATIVE = window.AndroidBridge || null;
@@ -975,7 +1012,7 @@ async function exportData() {
   for (const s of STORES) if (s !== 'files') clean[s] = data[s].map(({ _el, ...rest }) => rest);
   clean.files = [];
   for (const f of data.files) clean.files.push({ id: f.id, mime: f.mime, name: f.name, created: f.created, data: await blobToDataUrl(f.blob) });
-  const blob = new Blob([JSON.stringify({ app: 'baustellen', version: 2, exported: new Date().toISOString(), ...clean }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'baustellen', version: 2, exported: new Date().toISOString(), letterhead: getLetterhead(), ...clean }, null, 2)], { type: 'application/json' });
   await saveBlob('baustellen-sicherung-' + todayISO() + '.json', blob);
   if (!NATIVE) toast('Sicherung gespeichert (Downloads)');
 }
@@ -1010,6 +1047,7 @@ async function importData(file) {
         await run(st, 'readwrite', s => s.put({ ...o, updated: Number(x.updated) || Date.now() }));
       }
     }
+    if (json.letterhead && typeof json.letterhead === 'object' && !getLetterhead()) setLetterhead(json.letterhead);
     await loadAll();
     await fixToolPlaces();
     toast('Sicherung eingelesen');
@@ -1020,7 +1058,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '15';
+const APP_VERSION = '16';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {

@@ -427,7 +427,8 @@ function shareInvoice(inv) {
 // Betreff und Text sind fertig, Anhang ist dabei. Ohne Dokument öffnet sich die Mail-App direkt mit Empfänger.
 async function mailInvoice(inv, email) {
   const subject = 'Rechnung' + (inv.supplier ? ' ' + inv.supplier : '') + (inv.number ? ' Nr. ' + inv.number : '');
-  const body = invoiceText(inv);
+  if (!getLetterhead()) await openLetterhead(true);
+  const body = letterheadText() + invoiceText(inv);
   const files = invoiceFiles(inv, true);
   const mailto = 'mailto:' + encodeURIComponent(email).replace('%40', '@') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
   // Android-App: Mail-App öffnet sich mit Empfänger, Betreff, Text und Anhang. Nur noch „Senden“.
