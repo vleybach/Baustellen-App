@@ -35,6 +35,7 @@ function toolRow(t, onclick) {
 
 function viewWerkstatt(tab) {
   if (tab === 'geliehen') return viewBorrowed();
+  if (tab === 'leihkatalog') return viewBorrowCat();
   const lentOnly = tab === 'verliehen';
   const list = h('div', { class: 'box' });
   const empty = h('div', { class: 'empty' });
@@ -53,6 +54,7 @@ function viewWerkstatt(tab) {
   const lentCount = data.tools.filter(t => t.loan).length;
   app.append(topbar('Werkstatt', { big: true }),
     h('main', {},
+      leihkatalogButton(),
       werkstattTabs(lentOnly ? 'verliehen' : 'alle'),
       h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: 'Werkzeug suchen', value: toolSearch,
         oninput: e => { toolSearch = e.target.value; fill(); } })),
@@ -70,15 +72,32 @@ function werkstattTabs(on) {
 
 // Reiter „Geliehen“: was ich gerade von anderen habe, darunter der Leihkatalog (wer hat was)
 let borrowSearch = '';
+function leihkatalogButton() {
+  const n = data.borrowcat.length;
+  return h('button', { class: 'func wide', onclick: () => go('werkstatt/leihkatalog') },
+    h('span', { class: 'fico' }, icon('book')),
+    h('span', { class: 'ftxt' }, h('span', { class: 'flbl' }, 'Leihkatalog'), h('span', { class: 'fsub' }, n ? n + (n === 1 ? ' Werkzeug' : ' Werkzeuge') + ': wer hat was' : 'Wer hat was zum Leihen')),
+    h('span', { class: 'chev' }, icon('chev')));
+}
 function viewBorrowed() {
   const cur = data.tools.filter(t => t.borrowed).sort((a, b) => (a.borrowed.due || '9').localeCompare(b.borrowed.due || '9') || a.name.localeCompare(b.name, 'de'));
+  app.append(topbar('Werkstatt', { big: true }),
+    h('main', {},
+      leihkatalogButton(),
+      werkstattTabs('geliehen'),
+      cur.length ? h('div', { class: 'box' }, cur.map(t => toolRow(t))) : h('div', { class: 'empty' }, 'Du hast gerade nichts geliehen.')),
+    h('button', { class: 'fab', onclick: () => go('tool/borrow') }, icon('plus'), 'Geliehen'));
+  navBar('werkstatt');
+}
+// Leihkatalog: eigene Seite mit Suche
+function viewBorrowCat() {
   const catBox = h('div');
   const fillCat = () => {
     catBox.textContent = '';
     const q = borrowSearch.trim().toLowerCase();
     const list = data.borrowcat.filter(c => !q || [c.name, c.owner, c.note].some(v => (v || '').toLowerCase().includes(q)))
       .sort((a, b) => a.name.localeCompare(b.name, 'de') || a.owner.localeCompare(b.owner, 'de'));
-    if (!list.length) { catBox.append(h('p', { class: 'small' }, q ? 'Nichts gefunden.' : 'Sobald du dir etwas leihst, steht es hier, auch nach der Rückgabe. So weißt du später, wer was hat.')); return; }
+    if (!list.length) { catBox.append(h('div', { class: 'empty' }, q ? 'Nichts gefunden.' : 'Noch leer. Sobald du dir etwas leihst, steht es hier, auch nach der Rückgabe.')); return; }
     catBox.append(h('div', { class: 'box' }, list.map(c => {
       const last = (c.times || []).slice(-1)[0];
       const now = data.tools.some(t => t.borrowed && t.borrowed.catId === c.id);
@@ -89,17 +108,13 @@ function viewBorrowed() {
         h('span', { class: 'chev' }, icon('chev')));
     })));
   };
-  app.append(topbar('Werkstatt', { big: true }),
+  app.append(topbar('Leihkatalog', { back: true }),
     h('main', {},
-      werkstattTabs('geliehen'),
-      h('div', { class: 'section-title' }, 'Gerade bei mir (' + cur.length + ')'),
-      cur.length ? h('div', { class: 'box' }, cur.map(t => toolRow(t))) : h('p', { class: 'small' }, 'Du hast gerade nichts geliehen.'),
-      h('div', { class: 'section-title' }, 'Leihkatalog: wer hat was'),
-      data.borrowcat.length > 4 ? h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: 'Werkzeug oder Name suchen', value: borrowSearch,
-        oninput: e => { borrowSearch = e.target.value; fillCat(); } })) : null,
+      h('p', { class: 'small' }, 'Alles, was du dir schon mal geliehen hast, und wer es hat.'),
+      h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: 'Werkzeug oder Name suchen', value: borrowSearch,
+        oninput: e => { borrowSearch = e.target.value; fillCat(); } })),
       catBox),
     h('button', { class: 'fab', onclick: () => go('tool/borrow') }, icon('plus'), 'Geliehen'));
-  navBar('werkstatt');
   fillCat();
 }
 function openBorrowCat(c) {
