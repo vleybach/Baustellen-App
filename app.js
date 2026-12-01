@@ -87,6 +87,7 @@ const ICONS = {
   euro: '<path d="M17 6.5A7 7 0 007 12a7 7 0 0010 5.5"/><path d="M4 10h9M4 14h9"/>',
   tool: '<path d="M14.7 6.3a4 4 0 005 5L13 18a2.1 2.1 0 01-3-3z"/><path d="M14.7 6.3L12 3.6 9.5 6l2.7 2.7"/><path d="M3 21l6-6"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
@@ -303,6 +304,9 @@ function siteHome(s, main) {
     h('a', { class: 'pill', href: 'geo:0,0?q=' + encodeURIComponent(addr), target: '_blank', rel: 'noopener noreferrer' }, 'Karte')));
   if (s.contact) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('user')),
     h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Ansprechpartner'), h('div', { class: 'val' }, s.contact))));
+  if (s.email) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('mail')),
+    h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'E-Mail'), h('div', { class: 'val' }, s.email)),
+    h('a', { class: 'pill', href: 'mailto:' + encodeURIComponent(s.email).replace('%40', '@') }, icon('mail'), 'Mail')));
   if (s.phone) rows.push(h('div', { class: 'item' }, h('span', { class: 'ico' }, icon('phone')),
     h('div', { class: 'txt' }, h('div', { class: 'lbl' }, 'Telefon'), h('div', { class: 'val' }, s.phone)),
     h('a', { class: 'pill', href: 'tel:' + s.phone.replace(/[^\d+]/g, '') }, icon('phone'), 'Anrufen')));
@@ -779,7 +783,8 @@ function viewSiteForm(id) {
         field('Ort', inp('city', { placeholder: 'Obernbreit' })))),
     formCard('Kontakt', 'user',
       field('Ansprechpartner', inp('contact', { placeholder: 'z. B. Herr Müller (Bauherr)' })),
-      field('Telefonnummer', inp('phone', { type: 'tel', inputmode: 'tel', placeholder: '0171 1234567' }))),
+      field('Telefonnummer', inp('phone', { type: 'tel', inputmode: 'tel', placeholder: '0171 1234567' })),
+      field('E-Mail (z. B. für Rechnungen)', inp('email', { type: 'email', inputmode: 'email', placeholder: 'name@beispiel.de', autocapitalize: 'off' }))),
     formCard('Abrechnung', 'euro',
       field('Stundensatz in € pro Stunde', h('input', { name: 'rate', inputmode: 'decimal', placeholder: 'z. B. 45', value: s.rate != null ? String(s.rate).replace('.', ',') : '' }))),
     formCard('Notizen', 'note',
@@ -788,7 +793,7 @@ function viewSiteForm(id) {
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const obj = id ? { ...s } : { id: newId() };
-    for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'notes']) obj[k] = form.elements[k].value.trim();
+    for (const k of ['name', 'street', 'zip', 'city', 'contact', 'phone', 'email', 'notes']) obj[k] = form.elements[k].value.trim();
     obj.kind = kind;
     obj.rate = parseNum(form.elements.rate.value);
     if (!obj.name) return form.elements.name.focus();
@@ -966,7 +971,7 @@ async function exportData() {
   toast('Sicherung gespeichert (Downloads)');
 }
 const FIELDS = {
-  sites: { kind: 's', rate: 'nn', name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', notes: 's' },
+  sites: { kind: 's', rate: 'nn', name: 's', street: 's', zip: 's', city: 's', contact: 's', phone: 's', email: 's', notes: 's' },
   times: { siteId: 's', date: 's', start: 's', end: 's', pause: 'b', pauseMin: 'n', note: 's', work: 's', rate: 'nn' },
   payments: { siteId: 's', date: 's', amount: 'n', note: 's' },
   reports: { siteId: 's', date: 's', text: 's' },
@@ -1006,7 +1011,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '13';
+const APP_VERSION = '14';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {

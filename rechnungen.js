@@ -285,7 +285,9 @@ function viewInvoice(siteId, id) {
   if (inv) {
     fill(inv);
     status.hidden = true;
-    main.insertBefore(h('button', { class: 'btn', type: 'button', onclick: () => shareInvoice(inv) }, icon('share'), 'Rechnung teilen'), form);
+    if (s.email) main.insertBefore(h('button', { class: 'btn', type: 'button', onclick: () => mailInvoice(inv, s.email) }, icon('mail'), 'Per Mail an ' + s.email), form);
+    main.insertBefore(h('button', { class: 'btn' + (s.email ? ' ghost mt' : ''), type: 'button', onclick: () => shareInvoice(inv) }, icon('share'), 'Rechnung teilen'), form);
+    if (s.email) main.insertBefore(h('div', { class: 'mt' }), form);
     docBox.append(deliverySection(inv));
     const f = inv.fileId && byId('files', inv.fileId);
     if (f) docBox.append(h('div', { class: 'section-title' }, 'Dokument'), docPreview(f.blob, f.mime),
@@ -415,6 +417,29 @@ function shareInvoice(inv) {
       h('p', { class: 'small' }, 'Danach wählst du aus, wohin: WhatsApp, E-Mail und so weiter.'),
       h('button', { class: 'btn', onclick: () => { sheet.remove(); doShare(inv, true); } }, 'Mit ' + (n === 1 ? 'Lieferschein' : n + ' Lieferscheinen')),
       h('button', { class: 'btn ghost', onclick: () => { sheet.remove(); doShare(inv, false); } }, 'Nur die Rechnung'),
+      h('button', { class: 'btn ghost', onclick: () => sheet.remove() }, 'Abbrechen')));
+  document.body.append(sheet);
+}
+
+// ---------- Schnellknopf: Rechnung an die Mail-Adresse der Baustelle ----------
+// Ein Browser darf beim Teilen von Dateien keinen Empfänger vorgeben. Deshalb: Adresse wird kopiert,
+// Betreff und Text sind fertig, Anhang ist dabei. Ohne Dokument öffnet sich die Mail-App direkt mit Empfänger.
+async function mailInvoice(inv, email) {
+  const subject = 'Rechnung' + (inv.supplier ? ' ' + inv.supplier : '') + (inv.number ? ' Nr. ' + inv.number : '');
+  const body = invoiceText(inv);
+  const files = invoiceFiles(inv, true);
+  const mailto = 'mailto:' + encodeURIComponent(email).replace('%40', '@') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+  if (!files.length || !(navigator.canShare && navigator.canShare({ files }))) { location.href = mailto; return; }
+  try { await navigator.clipboard.writeText(email); } catch (e) { /* egal */ }
+  const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
+    h('div', { class: 'sheet-inner' },
+      h('h3', {}, 'Per Mail an ' + email),
+      h('p', { class: 'small' }, 'Die Adresse ist kopiert. Wähle gleich deine Mail-App (z. B. Gmail), tippe ins Feld „An“ und füge die Adresse ein. Betreff, Text und Anhang sind schon drin.'),
+      h('button', { class: 'btn', onclick: async () => {
+        sheet.remove();
+        try { await navigator.share({ files, title: subject, text: body }); } catch (e) { if (e && e.name !== 'AbortError') toast('Teilen nicht möglich'); }
+      } }, icon('mail'), 'Mail-App öffnen'),
+      h('a', { class: 'btn ghost', href: mailto, onclick: () => sheet.remove() }, 'Nur Text-Mail ohne Anhang'),
       h('button', { class: 'btn ghost', onclick: () => sheet.remove() }, 'Abbrechen')));
   document.body.append(sheet);
 }
