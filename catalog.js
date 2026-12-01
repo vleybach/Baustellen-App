@@ -49,6 +49,10 @@ const CI = {
   gewindestange: '<path d="M18 4h12v40H18z"/><path d="M18 8h12M18 12h12M18 16h12M18 20h12M18 24h12M18 28h12M18 32h12M18 36h12M18 40h12"/>',
   mutter: '<path d="M24 8l13.9 8v16L24 40l-13.9-8V16z"/><circle cx="24" cy="24" r="7"/>',
   scheibe: '<circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="7"/>',
+  metrisch: '<path d="M14 6h20v8H14z"/><path d="M20 6v8M28 6v8"/><path d="M20 14h8v28h-8z"/><path d="M20 18h8M20 22h8M20 26h8M20 30h8M20 34h8M20 38h8"/>',
+  schloss: '<path d="M8 16c0-8 32-8 32 0z"/><path d="M20 16h8v4h-8z"/><path d="M20 20h8v22h-8z"/><path d="M20 30h8M20 34h8M20 38h8"/>',
+  gewindestift: '<path d="M18 8h12v32H18z"/><path d="M18 12h12M18 16h12M18 20h12M18 24h12M18 28h12M18 32h12M18 36h12"/><path d="M21 8l3 3 3-3"/>',
+  hutmutter: '<path d="M12 26h24v10H12z"/><path d="M20 26v10M28 26v10"/><path d="M14 26c0-12 20-12 20 0"/>',
   stabduebel: '<path d="M10 18h28a6 6 0 010 12H10a6 6 0 010-12z"/>',
   // Folien
   rolle: '<path d="M10 14a6 6 0 0112 0v24a6 6 0 01-12 0z"/><path d="M16 8h22v30H16"/>',
@@ -142,14 +146,33 @@ const CATALOG = [
     text: s => ({ name: s.typ + (s.gr ? ' ' + s.gr : ''), spec: [s.mat] }),
   },
   {
-    id: 'bolzen', l: 'Bolzen & Gewinde', icon: 'bolzen', unit: 'Stück', units: ['Stück', 'Paket'],
+    id: 'bolzen', l: 'Metrische Schrauben', icon: 'metrisch', unit: 'Stück', units: ['Stück', 'Paket', 'Karton', 'kg'],
     steps: [
-      { key: 'typ', q: 'Was genau?', opts: [o('Gewindestange', 'Gewindestange', 'gewindestange'), o('Sechskantschraube', 'Sechskantschraube', 'sechskant'), o('Mutter', 'Mutter', 'mutter'), o('Unterlegscheibe', 'U-Scheibe', 'scheibe'), o('Stabdübel', 'Stabdübel', 'stabduebel')] },
-      { key: 'mat', q: 'Material', opts: [o('verzinkt', 'verzinkt', null, 'Zn'), o('Edelstahl A2', 'Edelstahl A2', null, 'A2'), o('Edelstahl A4', 'Edelstahl A4', null, 'A4'), o('blank', 'blank', null, 'blank')] },
-      { key: 'm', q: 'Größe', opts: s => (s.typ === 'Stabdübel' ? ['8', '10', '12', '16', '20', '24'].map(x => o('Ø ' + x, 'Ø ' + x + ' mm', null, x)) : ['M8', 'M10', 'M12', 'M16', 'M20', 'M24'].map(x => o(x, x, null, x))) },
+      { key: 'typ', q: 'Was genau?', opts: [
+        o('Sechskantschraube', 'Sechskant­schraube', 'sechskant'), o('Zylinderschraube', 'Zylinder­schraube Innensechskant', 'zylinderkopf'),
+        o('Senkschraube', 'Senk­schraube Innensechskant', 'senkkopf'), o('Linsenkopfschraube', 'Linsenkopf Innensechskant', 'linsenkopf'),
+        o('Schlossschraube', 'Schloss­schraube (Flachrund­kopf)', 'schloss'), o('Gewindestift', 'Gewinde­stift (Madenschraube)', 'gewindestift'),
+        o('Gewindestange', 'Gewinde­stange', 'gewindestange'), o('Sechskantmutter', 'Sechskant­mutter', 'mutter'),
+        o('Stoppmutter', 'Stopp­mutter (selbst­sichernd)', 'mutter'), o('Hutmutter', 'Hut­mutter', 'hutmutter'),
+        o('Unterlegscheibe', 'U-Scheibe', 'scheibe'), o('Karosseriescheibe', 'Karosserie­scheibe (groß)', 'scheibe'),
+        o('Holzbauscheibe', 'Scheibe für Holzbau', 'scheibe'), o('Stabdübel', 'Stab­dübel', 'stabduebel')] },
+      { key: 'gew', q: 'Welches Gewinde?', when: s => s.typ === 'Sechskantschraube', opts: [o('Vollgewinde', 'Vollgewinde', 'vollgewinde'), o('Teilgewinde', 'Teilgewinde', 'teilgewinde')] },
+      { key: 'mat', q: 'Material / Festigkeit', when: s => s.typ !== 'Stabdübel', opts: s => (/mutter|scheibe/i.test(s.typ)
+        ? [o('verzinkt', 'galv. verzinkt', null, 'Zn'), o('feuerverzinkt', 'feuer­verzinkt', null, 'tZn'), o('Edelstahl A2', 'Edelstahl A2', null, 'A2'), o('Edelstahl A4', 'Edelstahl A4', null, 'A4')]
+        : [o('8.8 verzinkt', '8.8 galv. verzinkt', null, '8.8'), o('8.8 feuerverzinkt', '8.8 feuer­verzinkt', null, '8.8 tZn'), o('4.6 verzinkt', '4.6 verzinkt', null, '4.6'),
+          o('10.9 schwarz', '10.9 blank / schwarz', null, '10.9'), o('Edelstahl A2-70', 'Edelstahl A2', null, 'A2'), o('Edelstahl A4-70', 'Edelstahl A4', null, 'A4')]) },
+      { key: 'smat', q: 'Material', when: s => s.typ === 'Stabdübel', opts: [o('blank', 'blank (S235)', null, 'blank'), o('verzinkt', 'verzinkt', null, 'Zn'), o('Edelstahl A4', 'Edelstahl A4', null, 'A4')] },
+      { key: 'm', q: 'Gewinde-Größe', opts: s => (s.typ === 'Stabdübel' ? ['6', '8', '10', '12', '16', '20', '24'].map(x => o('Ø ' + x, 'Ø ' + x + ' mm', null, x))
+        : (s.typ === 'Gewindestift' ? ['M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12'] : s.typ === 'Linsenkopfschraube' ? ['M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12']
+          : ['M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12', 'M14', 'M16', 'M20', 'M24', 'M27', 'M30']).map(x => o(x, x, null, x))) },
     ],
-    inputs: s => (s.typ === 'Mutter' || s.typ === 'Unterlegscheibe') ? [] : [{ key: 'len', label: 'Länge in mm', type: 'num', required: true, placeholder: s.typ === 'Gewindestange' ? 'z. B. 1000' : 'z. B. 160' }],
-    text: s => ({ name: s.typ + ' ' + s.m + (s.len ? ' x ' + s.len + ' mm' : ''), spec: [s.mat] }),
+    inputs: s => /mutter|scheibe/i.test(s.typ) ? [] : [{ key: 'len', label: 'Länge in mm', type: 'num', required: true, placeholder: s.typ === 'Gewindestange' ? 'z. B. 1000' : 'z. B. 60' }],
+    text: s => {
+      const DIN = { Sechskantschraube: s.gew === 'Teilgewinde' ? 'ISO 4014 (DIN 931)' : 'ISO 4017 (DIN 933)', Zylinderschraube: 'ISO 4762 (DIN 912)', Senkschraube: 'ISO 10642 (DIN 7991)',
+        Linsenkopfschraube: 'ISO 7380', Schlossschraube: 'DIN 603', Gewindestift: 'ISO 4026 (DIN 913)', Gewindestange: 'DIN 976', Sechskantmutter: 'ISO 4032 (DIN 934)',
+        Stoppmutter: 'ISO 10511 (DIN 985)', Hutmutter: 'DIN 1587', Unterlegscheibe: 'ISO 7089 (DIN 125)', Karosseriescheibe: 'DIN 9021', Holzbauscheibe: 'DIN 440 / DIN 436', Stabdübel: '' };
+      return { name: s.typ + ' ' + s.m + (s.len ? ' x ' + s.len + ' mm' : ''), spec: [DIN[s.typ], s.gew, s.mat || s.smat] };
+    },
   },
   {
     id: 'folien', l: 'Folien & Bänder', icon: 'folie', unit: 'Rolle', units: ['Rolle', 'Stück', 'm²'],
