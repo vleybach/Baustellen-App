@@ -58,7 +58,7 @@ function planFile(p) {
 async function sharePlan(p) {
   const s = byId('sites', p.siteId);
   const f = planFile(p);
-  const text = 'Plan: ' + (p.name || 'Plan') + (p.date ? ' (' + fmtDate(p.date) + ')' : '') + (s ? '\nBaustelle: ' + s.name : '');
+  const text = letterheadText() + 'Plan: ' + (p.name || 'Plan') + (p.date ? ' (' + fmtDate(p.date) + ')' : '') + (s ? '\nBaustelle: ' + s.name : '');
   if (!f) return toast('Kein Dokument vorhanden');
   if (NATIVE) { NATIVE.share(await filesToJson([f]), text, 'Plan ' + (p.name || '')); return; }
   try {

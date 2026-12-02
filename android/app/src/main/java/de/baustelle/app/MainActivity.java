@@ -2,6 +2,7 @@ package de.baustelle.app;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -153,31 +154,49 @@ public class MainActivity extends Activity {
         return uris;
     }
 
+    /** Öffnet direkt die Mail-App (Gmail o. a.) – ohne Teilen-Menü, damit der Empfänger erhalten bleibt. */
+    void openMail(String to, String subject, String body, ArrayList<Uri> uris) {
+        String[] rcpt = (to == null || to.trim().isEmpty()) ? new String[0] : new String[]{to.trim()};
+        Intent mailto = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + (rcpt.length > 0 ? Uri.encode(rcpt[0], "@") : "")));
+        Intent i;
+        if (uris.isEmpty()) {
+            i = mailto;
+        } else {
+            i = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
+            i.setType(uris.size() == 1 ? getContentResolver().getType(uris.get(0)) : "*/*");
+            if (uris.size() == 1) i.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+            else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            ClipData clip = ClipData.newRawUri("", uris.get(0));
+            for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
+            i.setClipData(clip);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setSelector(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")));
+        }
+        i.putExtra(Intent.EXTRA_EMAIL, rcpt);
+        i.putExtra(Intent.EXTRA_SUBJECT, subject);
+        i.putExtra(Intent.EXTRA_TEXT, body);
+        try {
+            startActivity(i);
+            return;
+        } catch (ActivityNotFoundException e) { /* weiter unten: Ersatzweg */ }
+        // Ersatz: ohne Mail-Filter, Auswahl aller Apps (Empfänger steht trotzdem drin, wenn eine Mail-App gewählt wird)
+        try {
+            i.setSelector(null);
+            startActivity(Intent.createChooser(i, "Mail senden mit"));
+        } catch (Exception e2) { toast("Keine Mail-App gefunden"); }
+    }
+
     class Bridge {
         @JavascriptInterface
         public boolean available() { return true; }
 
         /** Mail-App mit Empfänger, Betreff, Text und Anhängen öffnen. Nur noch „Senden“ drücken. */
         @JavascriptInterface
-        public void email(String to, String subject, String body, String filesJson) {
-            try {
-                ArrayList<Uri> uris = writeShared(filesJson);
-                Intent i;
-                if (uris.isEmpty()) {
-                    i = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"));
-                } else {
-                    i = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
-                    i.setType("application/octet-stream");
-                    if (uris.size() == 1) i.putExtra(Intent.EXTRA_STREAM, uris.get(0));
-                    else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-                    i.setSelector(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")));
-                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                }
-                i.putExtra(Intent.EXTRA_EMAIL, new String[]{to});
-                i.putExtra(Intent.EXTRA_SUBJECT, subject);
-                i.putExtra(Intent.EXTRA_TEXT, body);
-                startActivity(Intent.createChooser(i, "Mail senden mit"));
-            } catch (Exception e) { toast("Mail konnte nicht vorbereitet werden"); }
+        public boolean email(String to, String subject, String body, String filesJson) {
+            final ArrayList<Uri> uris;
+            try { uris = writeShared(filesJson); } catch (Exception e) { toast("Anhang konnte nicht vorbereitet werden"); return false; }
+            runOnUiThread(() -> openMail(to, subject, body, uris));
+            return true;
         }
 
         /** Teilen-Menü mit Dateien und Text (WhatsApp, Mail …). */

@@ -1050,6 +1050,9 @@ function setLetterhead(o) {
   const v = { name: String(o.name || '').trim(), company: String(o.company || '').trim(), phone: String(o.phone || '').trim(), email: String(o.email || '').trim() };
   localStorage.setItem(LH_KEY, JSON.stringify(v));
 }
+function hasLetterhead() { const o = getLetterhead(); return !!(o && (o.name || o.company || o.phone || o.email)); }
+// Vor dem Verschicken: Briefkopf noch leer? Dann einmal fragen.
+async function ensureLetterhead() { if (!hasLetterhead()) await openLetterhead('send'); }
 function letterheadText() {
   const o = getLetterhead();
   if (!o) return '';
@@ -1067,14 +1070,14 @@ function openLetterhead(firstTime) {
     const close = () => { sheet.remove(); done(); };
     const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) close(); } },
       h('div', { class: 'sheet-inner' },
-        h('h3', {}, firstTime ? 'Willkommen! Wer nutzt die App?' : 'Mein Konto'),
+        h('h3', {}, firstTime === 'send' ? 'Dein Briefkopf fehlt noch' : firstTime ? 'Willkommen! Wer nutzt die App?' : 'Mein Konto'),
         h('p', { class: 'small' }, 'Deine Daten als Absender. Sie stehen oben in jeder Rechnungs-Mail. Sie bleiben nur auf diesem Handy und lassen sich jederzeit oben über das Personen-Symbol ändern.'),
         h('label', { class: 'field' }, h('span', {}, 'Name'), name),
         h('label', { class: 'field' }, h('span', {}, 'Firma'), company),
         h('label', { class: 'field' }, h('span', {}, 'Telefon'), phone),
         h('label', { class: 'field' }, h('span', {}, 'E-Mail'), email),
         h('button', { class: 'btn', onclick: () => { setLetterhead({ name: name.value, company: company.value, phone: phone.value, email: email.value }); toast('Gespeichert'); close(); } }, 'Speichern'),
-        h('button', { class: 'btn ghost', onclick: () => { if (firstTime && !getLetterhead()) setLetterhead({}); close(); } }, firstTime ? 'Später' : 'Abbrechen')));
+        h('button', { class: 'btn ghost', onclick: () => { if (firstTime && !getLetterhead()) setLetterhead({}); close(); } }, firstTime === 'send' ? 'Ohne Briefkopf weiter' : firstTime ? 'Später' : 'Abbrechen')));
     document.body.append(sheet);
     if (!o.name) name.focus();
   });
@@ -1143,7 +1146,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '21';
+const APP_VERSION = '22';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'plaene.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {

@@ -393,8 +393,9 @@ function invoiceFiles(inv, withDelivery) {
   return out;
 }
 async function doShare(inv, withDelivery) {
+  await ensureLetterhead();
   const files = invoiceFiles(inv, withDelivery);
-  const text = invoiceText(inv);
+  const text = letterheadText() + invoiceText(inv);
   if (NATIVE) { NATIVE.share(await filesToJson(files), text, 'Rechnung'); return; }
   try {
     if (files.length && navigator.canShare && navigator.canShare({ files })) {
@@ -427,12 +428,12 @@ function shareInvoice(inv) {
 // Betreff und Text sind fertig, Anhang ist dabei. Ohne Dokument öffnet sich die Mail-App direkt mit Empfänger.
 async function mailInvoice(inv, email) {
   const subject = 'Rechnung' + (inv.supplier ? ' ' + inv.supplier : '') + (inv.number ? ' Nr. ' + inv.number : '');
-  if (!getLetterhead()) await openLetterhead(true);
+  await ensureLetterhead();
   const body = letterheadText() + invoiceText(inv);
   const files = invoiceFiles(inv, true);
   const mailto = 'mailto:' + encodeURIComponent(email).replace('%40', '@') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
   // Android-App: Mail-App öffnet sich mit Empfänger, Betreff, Text und Anhang. Nur noch „Senden“.
-  if (NATIVE) { NATIVE.email(email, subject, body, await filesToJson(files)); return; }
+  if (NATIVE) { if (NATIVE.email(email, subject, body, await filesToJson(files)) !== false) return; }
   if (!files.length || !(navigator.canShare && navigator.canShare({ files }))) { location.href = mailto; return; }
   try { await navigator.clipboard.writeText(email); } catch (e) { /* egal */ }
   const sheet = h('div', { class: 'sheet', onclick: e => { if (e.target === sheet) sheet.remove(); } },
