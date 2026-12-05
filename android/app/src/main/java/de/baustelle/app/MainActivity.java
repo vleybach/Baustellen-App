@@ -154,6 +154,27 @@ public class MainActivity extends Activity {
         return uris;
     }
 
+    /** Öffnet WhatsApp direkt. Ist es nicht installiert, kommt das normale Teilen-Menü. */
+    void openWhatsApp(ArrayList<Uri> uris, String text) {
+        Intent i;
+        if (uris.isEmpty()) { i = new Intent(Intent.ACTION_SEND); i.setType("text/plain"); }
+        else if (uris.size() == 1) { i = new Intent(Intent.ACTION_SEND); i.setType(getContentResolver().getType(uris.get(0))); i.putExtra(Intent.EXTRA_STREAM, uris.get(0)); }
+        else { i = new Intent(Intent.ACTION_SEND_MULTIPLE); i.setType("*/*"); i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris); }
+        if (!uris.isEmpty()) {
+            ClipData clip = ClipData.newRawUri("", uris.get(0));
+            for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
+            i.setClipData(clip);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
+        if (text != null && !text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+        for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+            try { i.setPackage(pkg); startActivity(i); return; } catch (ActivityNotFoundException e) { /* nächstes versuchen */ }
+        }
+        i.setPackage(null);
+        toast("WhatsApp nicht gefunden");
+        try { startActivity(Intent.createChooser(i, "Teilen")); } catch (Exception e) { /* nichts */ }
+    }
+
     /** Öffnet direkt die Mail-App (Gmail o. a.) – ohne Teilen-Menü, damit der Empfänger erhalten bleibt. */
     void openMail(String to, String subject, String body, ArrayList<Uri> uris) {
         String[] rcpt = (to == null || to.trim().isEmpty()) ? new String[0] : new String[]{to.trim()};
@@ -196,6 +217,15 @@ public class MainActivity extends Activity {
             final ArrayList<Uri> uris;
             try { uris = writeShared(filesJson); } catch (Exception e) { toast("Anhang konnte nicht vorbereitet werden"); return false; }
             runOnUiThread(() -> openMail(to, subject, body, uris));
+            return true;
+        }
+
+        /** Direkt an WhatsApp (oder WhatsApp Business) teilen, mit Dateien und Text. */
+        @JavascriptInterface
+        public boolean whatsapp(String filesJson, String text) {
+            final ArrayList<Uri> uris;
+            try { uris = writeShared(filesJson); } catch (Exception e) { toast("Anhang konnte nicht vorbereitet werden"); return false; }
+            runOnUiThread(() -> openWhatsApp(uris, text));
             return true;
         }
 

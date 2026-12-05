@@ -123,12 +123,19 @@ function viewBillForm(siteId) {
     for (const m of list) if (!mats.some(x => x.src === m.id)) mats.push({ src: m.id, name: m.name + (m.spec ? ' (' + m.spec + ')' : ''), qty: [m.qty, m.unit].filter(Boolean).join(' '), price: '' });
     drawMats(); upd(); toast('Bitte noch die Preise eintragen');
   };
+  // Einkaufs-Rechnungen: einzelne Posten übernehmen, sonst den Gesamtbetrag
+  const invLines = i => (i.items || []).length
+    ? i.items.map(it => ({ src: i.id, name: it.name, qty: it.qty, price: it.price }))
+    : [{ src: i.id, name: 'Material lt. Rechnung ' + (i.supplier || '') + (i.number ? ' Nr. ' + i.number : ''), qty: '1', price: String(i.amount ?? '').replace('.', ',') }];
+  const billedInv = new Set(data.bills.flatMap(b => b.invoiceIds || []));
   const addFromInvoices = () => {
-    const list = forSite('invoices', siteId).filter(i => i.amount != null);
+    const list = forSite('invoices', siteId).filter(i => i.amount != null || (i.items || []).length);
     if (!list.length) return toast('Keine Einkaufs-Rechnungen mit Betrag');
-    for (const i of list) if (!mats.some(x => x.src === i.id)) mats.push({ src: i.id, name: 'Material lt. Rechnung ' + (i.supplier || '') + (i.number ? ' Nr. ' + i.number : ''), qty: '1', price: String(i.amount).replace('.', ',') });
+    for (const i of list) if (!mats.some(x => x.src === i.id)) mats.push(...invLines(i));
     drawMats(); upd();
   };
+  // Zum Umlegen markierte, noch nicht abgerechnete Einkäufe gleich übernehmen
+  for (const i of forSite('invoices', siteId).filter(i => i.toCustomer === true && !billedInv.has(i.id)).sort((a, b) => (a.date || '').localeCompare(b.date || ''))) mats.push(...invLines(i));
 
   // Aufschlag und Steuer
   const surMode = h('select', { onchange: () => { if (surMode.value !== 'percent') surVal.value = ''; syncMode(); upd(); } }, SUR_MODES.map(([v, l]) => h('option', { value: v }, l)));
@@ -157,7 +164,9 @@ function viewBillForm(siteId) {
 
   const collect = () => {
     const rows = times.filter(t => picked.has(t.id)).map(timeRow);
-    const b = { rows, mats: mats.filter(m => m.name.trim() || parseNum(m.price)).map(({ name, qty, price }) => ({ name: name.trim(), qty: qty.trim(), price: String(price).trim() })),
+    const used = mats.filter(m => (m.name || '').trim() || parseNum(m.price));
+    const b = { rows, invoiceIds: [...new Set(used.map(m => m.src).filter(id => id && byId('invoices', id)))],
+      mats: used.map(({ name, qty, price }) => ({ name: (name || '').trim(), qty: String(qty || '').trim(), price: String(price || '').trim() })),
       surMode: surMode.value, surValue: surVal.value.trim(), vat: vat.value };
     b.totals = billTotals(b);
     return b;
@@ -334,6 +343,7 @@ function viewBill(siteId, id) {
   } }, icon('mail'), 'Per Mail an ' + s.email));
   else main.append(h('p', { class: 'small mt' }, 'Tipp: Trag bei der Baustelle eine E-Mail-Adresse ein, dann kannst du die Rechnung mit einem Tipp verschicken.'));
   main.append(
+    waBtn(async () => { await ensureLetterhead(); await shareWhatsApp(f ? [file()] : [], body()); await markSent(); }, 'mt'),
     h('button', { class: 'btn ghost mt', onclick: async () => {
       await ensureLetterhead();
       if (!f) return toast('Kein PDF vorhanden');

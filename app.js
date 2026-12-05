@@ -90,6 +90,7 @@ const ICONS = {
   plan: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
   star: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6-4.5-4.1 6-.7z"/>',
   archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M10 13h4"/>',
+  wa: '<path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"/><path d="M9 9.5c0 2.5 3 5.5 5.5 5.5l1-1.5-2-1-1 1c-1-.5-1.5-1-2-2l1-1-1-2z"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
@@ -607,6 +608,7 @@ function tabMaterial(s, main) {
     matLine(m) ? h('div', { class: 'mqty' }, matLine(m)) : null);
 
   main.append(h('div', { class: 'share-row' },
+    waBtn(() => shareWhatsApp([], shareText(s))),
     h('button', { class: 'btn', onclick: () => shareList(s) }, icon('share'), 'Teilen'),
     h('button', { class: 'btn ghost', onclick: () => copyList(s) }, icon('copy'), 'Kopieren')));
   main.append(h('div', { class: 'section-title' }, 'Noch besorgen (' + open.length + ')'));
@@ -1095,6 +1097,21 @@ async function saveBlob(name, blob) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+// WhatsApp direkt: in der Android-App über die Brücke, sonst über das Teilen-Menü bzw. wa.me (nur Text)
+async function shareWhatsApp(files, text) {
+  files = files || [];
+  if (NATIVE && typeof NATIVE.whatsapp === 'function') { NATIVE.whatsapp(await filesToJson(files), text || ''); return; }
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(text || '');
+  if (!files.length) { if (NATIVE) location.href = wa; else window.open(wa, '_blank', 'noopener'); return; }
+  if (NATIVE) { NATIVE.share(await filesToJson(files), text || '', ''); return; }
+  try {
+    if (navigator.canShare && navigator.canShare({ files })) { toast('Bitte WhatsApp auswählen'); await navigator.share({ files, text }); }
+    else window.open(wa, '_blank', 'noopener');
+  } catch (e) { /* abgebrochen */ }
+}
+function waBtn(onclick, cls) {
+  return h('button', { class: 'btn wa ' + (cls || ''), type: 'button', onclick }, icon('wa'), 'Per WhatsApp');
+}
 const blobToDataUrl = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
 async function exportData() {
   const clean = {};
@@ -1114,8 +1131,8 @@ const FIELDS = {
   catalog: { cat: 's', name: 's', spec: 's', unit: 's' },
   tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', borrowed: 'j', history: 'j', icon: 'j' },
   borrowcat: { name: 's', owner: 's', phone: 's', note: 's', icon: 'j', times: 'j' },
-  invoices: { siteId: 's', supplier: 's', number: 's', date: 's', amount: 'nn', due: 's', category: 's', note: 's', paidDate: 's', fileId: 'nn_s', deliveryIds: 'j' },
-  bills: { siteId: 's', number: 's', date: 's', customer: 's', work: 's', siteName: 's', rate: 'nn', surMode: 's', surValue: 's', vat: 's', dueDays: 'n', rows: 'j', mats: 'j', totals: 'j', timeIds: 'j', from: 'j', fileId: 'nn_s', sentDate: 's', paidDate: 's' },
+  invoices: { siteId: 's', supplier: 's', number: 's', date: 's', amount: 'nn', due: 's', category: 's', note: 's', paidDate: 's', fileId: 'nn_s', deliveryIds: 'j', items: 'j', toCustomer: 'j' },
+  bills: { siteId: 's', number: 's', date: 's', customer: 's', work: 's', siteName: 's', rate: 'nn', surMode: 's', surValue: 's', vat: 's', dueDays: 'n', rows: 'j', mats: 'j', totals: 'j', timeIds: 'j', invoiceIds: 'j', from: 'j', fileId: 'nn_s', sentDate: 's', paidDate: 's' },
   plans: { siteId: 's', name: 's', date: 's', note: 's', fileId: 'nn_s' },
   events: { type: 's', title: 's', date: 's', time: 's', siteId: 'nn_s', note: 's' },
 };
@@ -1150,7 +1167,7 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '25';
+const APP_VERSION = '26';
 const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'plaene.js', 'ausgang.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {

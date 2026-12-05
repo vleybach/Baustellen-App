@@ -86,7 +86,8 @@ function viewPlan(siteId, id) {
   const docBox = h('div');
   let file = null;
   if (p) {
-    main.append(h('button', { class: 'btn', type: 'button', onclick: () => sharePlan(p) }, icon('share'), 'Plan teilen'), h('div', { class: 'mt' }));
+    main.append(waBtn(async () => { const pf = planFile(p); const st = byId('sites', p.siteId); shareWhatsApp(pf ? [pf] : [], letterheadText() + 'Plan: ' + (p.name || 'Plan') + (p.date ? ' (' + fmtDate(p.date) + ')' : '') + (st ? '\nBaustelle: ' + st.name : '')); }),
+      h('button', { class: 'btn ghost mt', type: 'button', onclick: () => sharePlan(p) }, icon('share'), 'Plan teilen'), h('div', { class: 'mt' }));
   }
   main.append(form, docBox);
   if (p) {
