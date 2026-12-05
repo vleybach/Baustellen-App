@@ -10,8 +10,8 @@ function loadJsPdf() {
 }
 const BILL_SET = 'rechnung:einstellungen';
 function billSettings() {
-  try { return { surMode: 'none', surValue: '', vat: 'none', due: 14, ...(JSON.parse(localStorage.getItem(BILL_SET)) || {}) }; }
-  catch (e) { return { surMode: 'none', surValue: '', vat: 'none', due: 14 }; }
+  try { return { surMode: 'percent', surValue: '3', vat: 'none', due: 14, ...(JSON.parse(localStorage.getItem(BILL_SET)) || {}) }; }
+  catch (e) { return { surMode: 'percent', surValue: '3', vat: 'none', due: 14 }; }
 }
 const SUR_MODES = [['none', 'Kein Aufschlag'], ['percent', 'Prozent vom Arbeitslohn'], ['hour', 'Betrag pro Arbeitsstunde'], ['fixed', 'Fester Betrag']];
 const VAT_MODES = [['none', 'Keine Angabe'], ['klein', 'Kleinunternehmer (§ 19 UStG, ohne MwSt)'], ['mwst', 'zzgl. 19 % MwSt']];
