@@ -131,11 +131,25 @@ function viewBillForm(siteId) {
   };
 
   // Aufschlag und Steuer
-  const surMode = h('select', { onchange: () => { surValBox.hidden = surMode.value === 'none'; upd(); } }, SUR_MODES.map(([v, l]) => h('option', { value: v }, l)));
+  const surMode = h('select', { onchange: () => { if (surMode.value !== 'percent') surVal.value = ''; syncMode(); upd(); } }, SUR_MODES.map(([v, l]) => h('option', { value: v }, l)));
   surMode.value = set.surMode;
-  const surVal = h('input', { inputmode: 'decimal', value: set.surValue, placeholder: 'z. B. 3', oninput: () => upd() });
-  const surValBox = h('div', {}, field('Wert (% oder €)', surVal));
-  surValBox.hidden = surMode.value === 'none';
+  // Prozent: Regler von 0 bis 10 % (halbe Schritte). Sonst: Betrag eintippen.
+  const surVal = h('input', { inputmode: 'decimal', value: set.surValue, placeholder: 'z. B. 1,00', oninput: () => upd() });
+  const pct = h('input', { type: 'range', min: '0', max: '10', step: '0.5', class: 'slider', value: String(parseNum(set.surValue) ?? 3) });
+  const pctOut = h('div', { class: 'slider-val' });
+  const syncPct = () => { const v = Number(pct.value); pctOut.textContent = v.toLocaleString('de-DE') + ' %'; surVal.value = String(v).replace('.', ','); };
+  pct.addEventListener('input', () => { syncPct(); upd(); });
+  const pctBox = h('div', { class: 'field' }, h('span', {}, 'Aufschlag auf den Arbeitslohn'), h('div', { class: 'slider-row' }, pct, pctOut),
+    h('div', { class: 'slider-scale' }, h('span', {}, '0 %'), h('span', {}, '5 %'), h('span', {}, '10 %')));
+  const numBox = field('Betrag in €', surVal);
+  const surValBox = h('div', {}, pctBox, numBox);
+  const syncMode = () => {
+    surValBox.hidden = surMode.value === 'none';
+    pctBox.hidden = surMode.value !== 'percent';
+    numBox.hidden = surMode.value === 'percent';
+    if (surMode.value === 'percent') syncPct();
+  };
+  syncMode();
   const vat = h('select', { onchange: () => upd() }, VAT_MODES.map(([v, l]) => h('option', { value: v }, l)));
   vat.value = set.vat;
   const dueDays = h('input', { inputmode: 'numeric', value: String(set.due) });
