@@ -329,3 +329,12 @@ a.btn { text-decoration: none; }
 .home-links .func.wide { margin: 0; padding: 12px; gap: 10px; }
 .home-links .fico { width: 38px; height: 38px; border-radius: 10px; }
 .arch-banner { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--surface); margin-bottom: 14px; font-weight: 600; }
+
+/* Eigene Rechnung */
+.bill-pick .chk { width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--border); display: grid; place-items: center; flex: none; }
+.bill-pick.on .chk { background: #111; border-color: #111; color: #fff; }
+.bill-pick:not(.on) .val { color: var(--muted); }
+.mat-line { border-top: 1px solid var(--border); padding: 10px 0; }
+.mat-line:first-child { border-top: 0; }
+.mat-line input { width: 100%; }
+.ml-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; align-items: center; }

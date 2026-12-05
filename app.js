@@ -4,13 +4,13 @@
 
 // ====================== Datenbank ======================
 const DB_NAME = 'baustellen';
-const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog', 'tools', 'events', 'invoices', 'plans', 'borrowcat', 'files'];
+const STORES = ['sites', 'times', 'reports', 'materials', 'payments', 'catalog', 'tools', 'events', 'invoices', 'plans', 'borrowcat', 'bills', 'files'];
 let db;
 const data = { sites: [], times: [], reports: [], materials: [], payments: [], catalog: [], tools: [], events: [], invoices: [], files: [] };
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 8);
+    const req = indexedDB.open(DB_NAME, 9);
     req.onupgradeneeded = () => {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' });
     };
@@ -216,6 +216,7 @@ function render() {
     if (c === 'toolpick') return viewToolPick(b);
     if (c === 'invoice' && d) return viewInvoice(b, d);
     if (c === 'plan' && d) return viewPlan(b, d);
+    if (c === 'bill' && d) return viewBill(b, d);
     if (c === 'cat' && !d) return viewCatalogRoot(b);
     if (c === 'cat' && d === 'eigene') return parts[4] ? viewCustomQty(b, parts[4]) : viewCustomList(b);
     if (c === 'cat' && d) return viewCatalogStep(b, d, parts[4] || '');
@@ -302,6 +303,7 @@ function viewList(mode) {
 const FUNCS = [
   ['zeiten', 'Arbeitszeit', 'clock'],
   ['kosten', 'Kosten', 'euro'],
+  ['meinerechnungen', 'Rechnung schreiben', 'edit'],
   ['rechnungen', 'Rechnungen', 'doc'],
   ['plaene', 'Pläne', 'plan'],
   ['material', 'Materialliste', 'box'],
@@ -319,7 +321,7 @@ function viewSite(id, sub) {
   app.append(h('header', { class: 'topbar' },
     h('button', { class: 'icon-btn', 'aria-label': 'Zurück', onclick: back }, icon('back')),
     h('div', { class: 'ttl' }, h('h1', {}, f[1]), h('div', { class: 'tsite' }, s.name))), main);
-  ({ zeiten: tabTimes, kosten: tabCosts, material: tabMaterial, werkzeug: tabTools, rechnungen: tabInvoices, plaene: tabPlans })[sub](s, main);
+  ({ zeiten: tabTimes, kosten: tabCosts, material: tabMaterial, werkzeug: tabTools, rechnungen: tabInvoices, plaene: tabPlans, meinerechnungen: tabBills })[sub](s, main);
 }
 
 // ====================== Archiv ======================
@@ -378,7 +380,7 @@ function siteHome(s, main) {
   const mins = forSite('times', s.id).reduce((sum, e) => sum + (workMinutes(e) || 0), 0);
   const openMat = forSite('materials', s.id).filter(m => !m.done).length;
   const money = siteMoney(s.id);
-  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', kosten: s.rate != null ? fmtMoney(money.open) + ' offen' : 'Stundensatz fehlt', material: openMat + ' offen', rechnungen: (n => n ? n + ' offen' : forSite('invoices', s.id).length + ' gesamt')(forSite('invoices', s.id).filter(i => !i.paidDate).length), werkzeug: data.tools.filter(t => t.siteId === s.id && !t.loan).length + ' hier', plaene: forSite('plans', s.id).length + ' gespeichert' };
+  const subText = { zeiten: (mins ? fmtHours(mins) : '0:00 Std.') + ' gesamt', kosten: s.rate != null ? fmtMoney(money.open) + ' offen' : 'Stundensatz fehlt', material: openMat + ' offen', rechnungen: (n => n ? n + ' offen' : forSite('invoices', s.id).length + ' gesamt')(forSite('invoices', s.id).filter(i => !i.paidDate).length), werkzeug: data.tools.filter(t => t.siteId === s.id && !t.loan).length + ' hier', plaene: forSite('plans', s.id).length + ' gespeichert', meinerechnungen: (n => n ? n + ' geschrieben' : 'Als PDF erstellen')(forSite('bills', s.id).length) };
 
   main.append(
     s.archived ? h('div', { class: 'arch-banner' }, icon('archive'), h('span', {}, 'Abgeschlossen am ' + fmtDate(s.archived) + ', liegt im Archiv.')) : '',
@@ -400,6 +402,7 @@ function siteHome(s, main) {
     h('button', { class: 'btn danger mt', onclick: async () => {
       if (!confirm('Baustelle „' + s.name + '“ mit allen Arbeitszeiten, Zahlungen, Rechnungen, Plänen und Materialien wirklich löschen?')) return;
       for (const st of ['times', 'reports', 'materials', 'payments']) for (const x of forSite(st, s.id)) await remove(st, x.id);
+      for (const bl of forSite('bills', s.id)) { if (bl.fileId) await remove('files', bl.fileId); await remove('bills', bl.id); }
       for (const pl of forSite('plans', s.id)) { if (pl.fileId) await remove('files', pl.fileId); await remove('plans', pl.id); }
       for (const inv of forSite('invoices', s.id)) { for (const fid of [inv.fileId, ...(inv.deliveryIds || [])]) if (fid) await remove('files', fid); await remove('invoices', inv.id); }
       for (const t of data.tools.filter(t => t.siteId === s.id)) await save('tools', { ...t, siteId: null });
@@ -1112,6 +1115,7 @@ const FIELDS = {
   tools: { name: 's', note: 's', siteId: 'nn_s', loan: 'j', borrowed: 'j', history: 'j', icon: 'j' },
   borrowcat: { name: 's', owner: 's', phone: 's', note: 's', icon: 'j', times: 'j' },
   invoices: { siteId: 's', supplier: 's', number: 's', date: 's', amount: 'nn', due: 's', category: 's', note: 's', paidDate: 's', fileId: 'nn_s', deliveryIds: 'j' },
+  bills: { siteId: 's', number: 's', date: 's', customer: 's', work: 's', siteName: 's', rate: 'nn', surMode: 's', surValue: 's', vat: 's', dueDays: 'n', rows: 'j', mats: 'j', totals: 'j', timeIds: 'j', from: 'j', fileId: 'nn_s', sentDate: 's', paidDate: 's' },
   plans: { siteId: 's', name: 's', date: 's', note: 's', fileId: 'nn_s' },
   events: { type: 's', title: 's', date: 's', time: 's', siteId: 'nn_s', note: 's' },
 };
@@ -1146,8 +1150,8 @@ async function importData(file) {
 
 // ====================== App aktualisieren (Entwicklungsphase) ======================
 // Lädt nur die Programmdateien neu. Deine Baustellen-Daten bleiben unberührt.
-const APP_VERSION = '22';
-const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'plaene.js', 'sw.js', 'manifest.webmanifest',
+const APP_VERSION = '23';
+const APP_FILES = ['./', 'index.html', 'style.css', 'catalog.js', 'app.js', 'extra.js', 'rechnungen.js', 'plaene.js', 'ausgang.js', 'sw.js', 'manifest.webmanifest',
   'icons/icon-192-v4.png', 'icons/icon-512-v4.png', 'icons/icon-maskable-512-v4.png'];
 async function updateApp() {
   toast('Wird aktualisiert …');
